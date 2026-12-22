@@ -1,0 +1,13 @@
+# Estado local de las sesiones y copias de trabajo
+/.aether/
+/.worktrees/
+/.claude/worktrees/
+/.claude/settings.local.json
+
+# Configuración privada
+.env
+.env.*
+!.env.example
+
+# Entregas locales reproducibles
+/dist/

@@ -1,0 +1,12 @@
+{
+  "name": "aether-local",
+  "interface": { "displayName": "Aether" },
+  "plugins": [
+    {
+      "name": "aether-codex",
+      "source": { "source": "local", "path": "./plugins/aether-codex" },
+      "policy": { "installation": "AVAILABLE", "authentication": "ON_INSTALL" },
+      "category": "Productivity"
+    }
+  ]
+}

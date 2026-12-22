@@ -1,0 +1,92 @@
+{
+  "repeat": {
+    "minWordLength": 3,
+    "similarityThreshold": 0.55,
+    "stopwords": [
+      "falta", "cuando", "donde", "para", "como", "este", "esta", "esto", "estos", "estas",
+      "con", "sin", "por", "que", "del", "las", "los", "una", "uno", "the", "and", "for",
+      "with", "from", "that", "this", "when", "where", "what", "which", "into", "over",
+      "not", "but", "are", "was", "were", "has", "have", "had", "its", "than"
+    ]
+  },
+  "stopWords": [
+    "with", "that", "this", "when", "from", "into", "your", "have", "will", "what", "which",
+    "them", "then", "than", "also", "each", "only", "used", "uses", "using", "should", "about",
+    "there", "their", "these", "those", "skill", "skills", "repository", "project",
+    "aether", "claude", "task", "tasks", "work", "working", "write", "writing", "edit", "editing",
+    "check", "checking", "make", "making", "build", "building", "read", "reading", "give", "gives",
+    "need", "needs", "says", "runs", "already", "such", "other", "more", "most", "some", "many",
+    "every", "order", "real", "list", "lists", "leave", "touch", "open", "source", "tool",
+    "page", "pages", "put", "putting", "follow", "followed", "added", "same", "role", "roles",
+    "file", "files", "line", "lines", "code", "does", "must", "could", "would", "being", "been",
+    "were", "before", "after", "under", "over", "between", "through", "here", "well", "still",
+    "even", "just", "very", "because", "until", "while", "where", "both", "without", "against",
+    "para", "como", "esta", "este", "estos", "estas", "sobre", "desde", "entre", "cuando",
+    "donde", "todo", "todos", "toda", "todas", "pero", "tiene", "hace", "cada", "solo",
+    "también", "tambien", "porque", "hasta", "sus", "una", "uno", "unos", "unas",
+    "proyecto", "repositorio",
+    "readme", "landing", "docs", "documentation", "documentacion", "guide", "guia",
+    "spec", "plan", "config", "json", "new",
+    "harness", "codex", "muse", "grok", "quota", "models"
+  ],
+  "techTerms": [
+    "postgres", "postgresql", "mysql", "mariadb", "sqlite", "mongodb", "redis", "elasticsearch", "dynamodb",
+    "supabase", "prisma", "kafka", "rabbitmq", "nginx", "kubernetes", "helm", "terraform", "ansible",
+    "aws", "gcp", "azure", "graphql", "grpc", "websocket", "oauth", "jwt", "protobuf", "parquet",
+    "react", "angular", "nextjs", "nuxt", "express", "fastify", "django", "flask", "rails", "laravel",
+    "spring", "electron", "tauri", "flutter", "webgl", "webgpu", "wasm", "stripe", "twilio", "firebase",
+    "pdf", "csv", "xlsx", "docx", "yaml", "xml", "markdown", "godot", "unity", "unreal", "android",
+    "javascript", "typescript", "python", "golang", "rust", "kotlin", "swift", "java", "php", "ruby",
+    "elixir", "haskell", "lua", "vite", "webpack", "eslint", "playwright", "cypress", "selenium"
+  ],
+  "topics": [
+    {
+      "id": "machine-learning",
+      "label": "Machine Learning",
+      "files": [".ipynb"],
+      "dependencies": ["torch", "pytorch", "tensorflow", "scikit-learn", "sklearn", "keras", "xgboost", "transformers", "lightgbm"],
+      "words": ["machine learning", "entrenar modelo", "red neuronal", "fine-tuning", "dataset", "pytorch", "scikit-learn"],
+      "skillKeywords": ["machine learning", "pytorch", "tensorflow", "scikit-learn", "modelo", "entrenamiento"]
+    },
+    {
+      "id": "google-colab",
+      "label": "Google Colab",
+      "files": [],
+      "dependencies": ["google-colab", "colab"],
+      "words": ["google colab", "colab", "cuaderno colab", "tpu colab"],
+      "skillKeywords": ["colab", "google colab", "cuaderno"]
+    },
+    {
+      "id": "godot",
+      "label": "Godot Engine",
+      "files": ["project.godot", ".gd"],
+      "dependencies": [],
+      "words": ["godot", "gdscript", "escena godot"],
+      "skillKeywords": ["godot", "gdscript"]
+    },
+    {
+      "id": "containers",
+      "label": "Containers and Docker",
+      "files": ["Dockerfile", "docker-compose.yml", "compose.yaml"],
+      "dependencies": [],
+      "words": ["docker", "contenedor", "dockerfile", "docker compose", "docker-compose"],
+      "skillKeywords": ["docker", "container", "contenedor", "compose"]
+    },
+    {
+      "id": "browser-automation",
+      "label": "Browser Automation",
+      "files": ["playwright.config.ts", "playwright.config.js"],
+      "dependencies": ["@playwright/test", "playwright", "puppeteer"],
+      "words": ["playwright", "puppeteer", "automatizar navegador", "browser automation"],
+      "skillKeywords": ["playwright", "puppeteer", "browser"]
+    },
+    {
+      "id": "shaders",
+      "label": "Shaders and GPU Graphics",
+      "files": [".wgsl", ".glsl", ".frag", ".vert"],
+      "dependencies": ["three", "regl", "twgl.js"],
+      "words": ["shader", "wgsl", "glsl", "fragment shader"],
+      "skillKeywords": ["shader", "wgsl", "glsl", "gpu"]
+    }
+  ]
+}

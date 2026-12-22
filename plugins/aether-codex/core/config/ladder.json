@@ -1,0 +1,14 @@
+{
+  "law": { "candidateEfforts": ["high", "xhigh"], "minJumpPoints": 2,
+    "routing": { "version": "aa-5.1-2026-12-21", "measuredOn": "2026-12-21", "targets": [26, 36, 46, 54, 61] }
+  },
+  "supervisorFloor": 3,
+  "repeatBlocked": 2,
+  "rungs": [
+    { "step": "haiku-high", "model": "haiku", "effort": "high" },
+    { "step": "haiku-xhigh", "model": "haiku", "effort": "xhigh" },
+    { "step": "sonnet-high", "model": "sonnet", "effort": "high" },
+    { "step": "opus-high", "model": "opus", "effort": "high" },
+    { "step": "opus-xhigh", "model": "opus", "effort": "xhigh" }
+  ]
+}

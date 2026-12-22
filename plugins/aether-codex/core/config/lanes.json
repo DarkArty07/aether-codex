@@ -1,0 +1,234 @@
+{
+  "reserve": 0.05,
+  "dryMarkMinutes": 60,
+  "harnesses": {
+    "agy": {
+      "command": "agy",
+      "waitSeconds": 540,
+      "quotaLifeMinutes": 10,
+      "timeouts": {
+        "implementer": 2700,
+        "supervisor": 900,
+        "reviewer": 1200,
+        "judge": 1200,
+        "writer": 2700,
+        "examiner": 1800
+      },
+      "groups": {
+        "hydrogen": "Gemini Models",
+        "neon": "Gemini Models",
+        "claude": "Claude and GPT models"
+      },
+      "models": {
+        "gemini-4-hydrogen": {
+          "group": "hydrogen",
+          "roles": [
+            "implementer"
+          ],
+          "aa": {
+            "slug": "gemini-4-hydrogen-high",
+            "intelligence": 51,
+            "terminalBench": 0.54,
+            "checked": "2026-12-01"
+          }
+        },
+        "gemini-4-neon": {
+          "group": "neon",
+          "roles": [
+            "implementer",
+            "supervisor",
+            "reviewer",
+            "judge",
+            "writer",
+            "examiner"
+          ],
+          "aa": {
+            "slug": "gemini-4-neon-high",
+            "intelligence": 59.8,
+            "terminalBench": 0.616,
+            "checked": "2026-12-01"
+          },
+          "note": "Gemini 4 Neon, listed by agy since 2026-11-19 (agy 1.5.21 on 2026-12-01 lists gemini-4-neon-low, -medium, -high and -xhigh). It replaces the earlier Gemini 4 model of this table, which agy 1.5.21 no longer accepts (its high id: «is not recognized as a known model», 2026-12-01). The owner, 2026-12-01, left out the two earlier Gemini 4 models and asked for Neon in the design seats. The figures are the high row of Artificial Analysis of 2026-12-01; the table of pairs (config/pairs.json) holds the other efforts. Roles: the implementer, the supervisor and the reviewer, and the design seats judge, writer and examiner, as the owner asked («haz la comptaibildiad con neon»)."
+        },
+        "claude-sonnet-5-5": {
+          "group": "claude",
+          "roles": [
+            "implementer",
+            "supervisor"
+          ],
+          "aa": {
+            "slug": "claude-sonnet-5-5-high",
+            "intelligence": 41.1,
+            "terminalBench": 0.44,
+            "checked": "2026-10-30"
+          }
+        },
+        "claude-opus-5-5": {
+          "group": "claude",
+          "roles": [
+            "implementer",
+            "reviewer"
+          ],
+          "aa": {
+            "slug": "claude-opus-5-5-high",
+            "intelligence": 51.7,
+            "terminalBench": 0.57,
+            "checked": "2026-10-30"
+          }
+        }
+      }
+    },
+    "codex": {
+      "command": "codex",
+      "waitSeconds": 540,
+      "quotaLifeMinutes": 10,
+      "timeouts": {
+        "implementer": 2700,
+        "supervisor": 900,
+        "reviewer": 1200
+      },
+      "groups": {
+        "codex": "Codex plan"
+      },
+      "models": {
+        "gpt-6.2-sol": {
+          "group": "codex",
+          "roles": [
+            "implementer",
+            "supervisor",
+            "reviewer"
+          ],
+          "aa": {
+            "slug": "gpt-6-2-sol",
+            "intelligence": 57.3,
+            "terminalBench": 0.601,
+            "checked": "2026-12-18"
+          },
+          "note": "Sol serves the asks that Terra does not reach: Sonnet high takes Sol low, Opus high takes Sol medium and Opus xhigh takes Sol max; the two Haiku steps are Terra's. The figures are the max row of Artificial Analysis of 2026-12-18, and the table of pairs (config/pairs.json) holds the other efforts. Roles follow plan D4: implementer, supervisor and reviewer; design seats (judge, writer, examiner) are not given because nothing judges what AA does not measure. The models Codex lists and the exclusions are in config/models/harness-models.json."
+        },
+        "gpt-6.1-terra": {
+          "group": "codex",
+          "roles": [
+            "implementer",
+            "supervisor"
+          ],
+          "aa": {
+            "slug": "gpt-6-1-terra",
+            "intelligence": 51.4,
+            "terminalBench": 0.556,
+            "checked": "2026-12-18"
+          },
+          "note": "Terra serves the two Haiku steps of the ladder: Haiku high takes Terra low and its correction Haiku xhigh takes Terra medium; Sonnet high, Opus high and Opus xhigh are Sol's. Caution: Terra low reaches 15.2 % of Terminal-Bench against 21.7 % of Haiku high, which the rule does not see. The figures are the max row of Artificial Analysis of 2026-12-18, and the table of pairs (config/pairs.json) holds the other efforts. Roles follow plan D4: implementer and supervisor; design seats (judge, writer, examiner) are not given because nothing judges what AA does not measure."
+        },
+        "gpt-6-luna": {
+          "group": "codex",
+          "roles": [
+            "implementer"
+          ],
+          "aa": {
+            "slug": "gpt-6-luna",
+            "intelligence": 27.9,
+            "terminalBench": 0.126,
+            "checked": "2026-12-18"
+          },
+          "note": "Luna max (27.9) is 2 points below Haiku high (29.9) and is not a starting step on the ladder; Luna medium (18.5) does answer a Haiku low ask (18.6) at US$ 0.046. The figures are the max row of Artificial Analysis of 2026-12-18, and the table of pairs (config/pairs.json) holds the other efforts. Roles follow plan D4: implementer only; design seats (judge, writer, examiner) are not given because nothing judges what AA does not measure."
+        }
+      }
+    },
+    "grok": {
+      "command": "grok",
+      "waitSeconds": 540,
+      "quotaLifeMinutes": 30,
+      "timeouts": {
+        "implementer": 2700,
+        "supervisor": 900,
+        "reviewer": 1200
+      },
+      "groups": {
+        "grok": "Grok plan"
+      },
+      "models": {
+        "grok-4.7": {
+          "group": "grok",
+          "roles": [
+            "implementer"
+          ],
+          "note": "Grok 4.7 (xAI: built for coding, agentic tasks and knowledge work; 500K context; effort low, medium, high, xhigh), checked on 2026-10-13. Artificial Analysis, on the scale of 2026-10-29: 34.3 intelligence at xhigh and 35 at high (it scored 46.4 and 46.3 on the scale of 2026-10-26), so xhigh gives no more points than high and is dominated by it. The harness takes xhigh as it is, and the pairs table (config/pairs.json) holds its low, high and xhigh pairs, which the pair rule judges by their points. The terminal-bench comparisons of 2026-10-13 with Gemini 3.8 Flash and Haiku 5.5 were not read again. models/profiles.json in the plugin's config folder has its profile. grok-4.7-build-fast is the same model on faster infrastructure at twice the token price, billed through the plan: it is not a cheaper lane, and it is left out."
+        }
+      }
+    },
+    "cursor": {
+      "command": "cursor-agent",
+      "waitSeconds": 540,
+      "quotaLifeMinutes": 10,
+      "timeouts": {
+        "implementer": 2700,
+        "supervisor": 900,
+        "reviewer": 1200
+      },
+      "groups": {
+        "cursor": "Cursor plan"
+      },
+      "models": {}
+    },
+    "muse": {
+      "command": "muse",
+      "waitSeconds": 540,
+      "quotaLifeMinutes": 30,
+      "timeouts": {
+        "implementer": 2700,
+        "supervisor": 900,
+        "reviewer": 1200
+      },
+      "groups": {
+        "muse": "Muse subscription"
+      },
+      "models": {
+        "muse-wonder-full-1.0": {
+          "group": "muse",
+          "roles": [
+            "implementer",
+            "reviewer"
+          ],
+          "aa": {
+            "slug": "muse-wonder-full",
+            "intelligence": 49.7,
+            "terminalBench": 0.57,
+            "checked": "2026-10-30"
+          },
+          "ownerDecision": "«si deja entrar a musewonder full es uno d elos mejores modelos que tiene el harness, ... esta anivel de opus segun yo» (the owner, 2026-10-19). Artificial Analysis names an effort for its only figure of this model, max, which the CLI does not take (low to xhigh), so under rule 3 of the models index it has no figure at an effort it takes; the owner decided it enters anyway, as Opus. On the scale of 2026-10-29 its score at max is 49.7 in intelligence and 0.57 in terminal-bench, against Opus 5.5 at 51.7 and 0.57 at high. On the scale of 2026-10-26 it stood above Opus high (55.8 against 53.6), which is the premise of the owner's words «a nivel de opus»; on intelligence it no longer does, and the decision stands until the owner revises it.",
+          "note": "The one model the Muse CLI lists to the owner's account (model/list of muse serve), given by Meta only on the Power and Maximum plans: an account without the plan is refused and the call runs native. Called for real on 2026-10-19 through this adapter (muse 1.4.11): clean, structured answer, the sandbox runs, and two calls at once live together. Its pair, muse/muse-wonder-full-1.0@high, is in config/pairs.json."
+        },
+        "muse-spark-1.3": {
+          "group": "muse",
+          "roles": [
+            "implementer",
+            "reviewer"
+          ],
+          "aa": {
+            "slug": "muse-spark-1-3",
+            "intelligence": 36.4,
+            "terminalBench": 0.33,
+            "checked": "2026-10-30"
+          },
+          "ownerDecision": "«muse tambien tiene muse spark 1.3 que es infinitamente mas barato. Porque no se uso a nivel de haiku? considero que es un bug.» and «Dependiendo del effort muse spark 1.3 entra en nivel haiku o sonnet» (the owner, 2026-10-26). The Muse CLI did not list it to the owner's account on 2026-10-19 (model/list of muse serve 1.4.10), but it answered a real call through the adapter that day (specs/008-muse-harness/evidence/real-call.md, docs/handoff/2026-10-19-muse-harness-0.13.0.md) and the owner decided it enters anyway; the CLI lists it since muse 1.4.13 (checked 2026-10-27).",
+          "note": "Called for real on 2026-10-19 through this adapter. Artificial Analysis measures it at max only on the scale of 2026-10-29 (intelligence 36.4, Terminal-Bench 0.33; on 2026-10-26 it also listed xhigh, 45.1 on the old scale, which it no longer does), with token price 1.25 / 4.25 USD/M. Cost per task is not in the API; it was read off AA's model page on 2026-10-30: max 2.386 USD (the owner had read xhigh 1.1 and max 1.3 off AA's chart on 2026-10-26, on the basis AA used before its re-score). Spark is not cheap in AA's dollars (2.386 against Haiku max 0.411 and Sonnet high 1.636): it is used because Muse is a subscription whose quota the owner spends instead of Claude's, and within that quota it is the model with the fewest points that is enough. Terminal-Bench 4.0 is weaker than the index suggests (max 33%, against Haiku high 22% and Sonnet high 44%). Its @max pair is measured; @low, @medium, @high and, since 2026-10-30, @xhigh are estimates (the owner's decision of 2026-10-27 and A96, redone on the scale of 2026-10-29), all in config/pairs.json."
+        },
+        "muse-wonder-1.0": {
+          "group": "muse",
+          "roles": [
+            "implementer",
+            "reviewer"
+          ],
+          "aa": {
+            "slug": "muse-wonder",
+            "intelligence": 43.3,
+            "terminalBench": 0.52,
+            "checked": "2026-10-30"
+          },
+          "note": "The model Muse itself runs by default. The CLI lists it since muse 1.4.13 (model/list of muse serve, checked 2026-10-27); on 2026-10-19 it listed only muse-wonder-full-1.0. Artificial Analysis measures it at max only: intelligence 43.3 on the scale of 2026-10-29 (52.4 on that of 2026-10-26), Terminal-Bench 0.52, token price 4 / 20 USD/M, cost per task US$ 6.952 (the cost of one task of the index, from its model page read on 2026-10-30; it was 4.54 on 2026-10-26). It sits above Sonnet high (41.1 points) and under Sonnet xhigh (49.6). Added on the owner's answer of 2026-10-27 «Las dos respuestas es lo reocmendado» to the question whether it enters. Not called for real through the adapter yet: a failed call is replaced by the next pair like any other. Its pair is muse/muse-wonder-1.0@max in config/pairs.json."
+        }
+      }
+    }
+  }
+}

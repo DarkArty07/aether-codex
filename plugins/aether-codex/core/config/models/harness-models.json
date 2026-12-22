@@ -1,0 +1,159 @@
+{
+  "harnesses": {
+    "claude": {
+      "capturedAt": "2026-12-21",
+      "listedBy": "claude --help",
+      "effortVia": "flag",
+      "efforts": ["low","medium","high","xhigh","max"],
+      "note": "The native harness: Claude Code has no command that lists models, so this is captured by hand from claude --help. Its --model takes an alias for the latest model of a line or a model's full name (the help gives the aliases fable, opus and sonnet as examples; haiku is the alias Aether's agents already use) and its --effort takes low, medium, high, xhigh and max. Each id is the Claude API id the alias resolves to.",
+      "models": [
+        {"id":"claude-haiku-5-5","alias":"haiku"},
+        {"id":"claude-sonnet-5-6","alias":"sonnet"},
+        {"id":"claude-opus-5-6","alias":"opus"},
+        {"id":"claude-fable-5-1","alias":"fable","excluded":"The owner keeps Fable out until Fable 5.5 (decision A43)."}
+      ]
+    },
+    "agy": {
+      "capturedAt": "2026-12-01",
+      "listedBy": "agy models (agy 1.5.21)",
+      "effortVia": "id",
+      "models": [
+        "gemini-4-neon-high",
+        "gemini-4-neon-xhigh",
+        "gemini-4-neon-medium",
+        "gemini-4-neon-low",
+        "gemini-4-carbon-medium",
+        "gemini-4-carbon-high",
+        "gemini-4-carbon-low",
+        "gemini-4-hydrogen-high",
+        "gemini-4-hydrogen-xhigh",
+        "gemini-4-hydrogen-medium",
+        "gemini-4-hydrogen-low",
+        "gemini-pro-orchestrator-neon",
+        "gemini-pro-orchestrator",
+        "gemini-pro-orchestrator-argon",
+        "claude-opus-5-5-low",
+        "claude-opus-5-5-medium",
+        "claude-opus-5-5-high",
+        "claude-sonnet-5-5-low",
+        "claude-sonnet-5-5-medium",
+        "claude-sonnet-5-5-high"
+      ],
+      "superseded": {
+        "gemini-3.8-flash": {
+          "by": "gemini-4-hydrogen",
+          "on": "2026-11-13",
+          "reason": "The owner, 2026-11-13: «hydrogen esta pensnaod para reemplazar a 3.8 flash». Gemini 4 Hydrogen replaces Gemini 3.8 Flash.",
+          "figures": "Photo of 2026-11-14: Flash high intelligence 30.8, cost per task US$ 7.766, code 19.7 %; Hydrogen medium intelligence 41.2, US$ 0.798, code 29.29 %; Hydrogen high intelligence 50.8, US$ 1.873, code 54.04 %."
+        },
+        "gemini-4-argon": {
+          "by": "gemini-4-neon",
+          "on": "2026-12-01",
+          "reason": "agy 1.5.21 rejects gemini-4-argon-high since 2026-12-01 («is not recognized as a known model»), and the owner, 2026-12-01: «dejamos fuera a carbon y argon». Neon is listed in its place and dominates Argon: Neon high 59.8 at US$ 3.743 against Argon high 50.5 at US$ 7.062 (Artificial Analysis, 2026-12-01).",
+          "figures": "Artificial Analysis, read 2026-12-01: Argon high intelligence 50.5, cost per task US$ 7.062; Neon high 59.8, US$ 3.743; Neon xhigh 61.5, US$ 6.445."
+        }
+      },
+      "outOfScope": {
+        "gpt-oss-120b": {
+          "on": "2026-11-13",
+          "reason": "listed by agy, released 2025-08-05, before the index's 2026-01-01 cut; no Artificial Analysis page is read for it"
+        },
+        "gemini-4-carbon": {
+          "on": "2026-12-01",
+          "reason": "Out of choice by the owner, 2026-12-01: «dejamos fuera a carbon y argon». Gemini 4 Neon dominates each Carbon row by the figures of Artificial Analysis of 2026-12-01: Neon xhigh 61.5 at US$ 6.445 against Carbon high 60.1 at US$ 7.756; Neon high 59.8 at US$ 3.743 against Carbon medium 58.4 at US$ 6.586; Neon medium 54.9 at US$ 1.905 against Carbon low 54.2 at US$ 7.187."
+        },
+        "gemini-pro-orchestrator-neon": {
+          "on": "2026-12-01",
+          "reason": "Combines a planner and an executor and has no Artificial Analysis page, so it has no figures to compare (listed by agy 1.5.21)."
+        },
+        "gemini-pro-orchestrator": {
+          "on": "2026-12-01",
+          "reason": "Combines a planner and an executor and has no Artificial Analysis page, so it has no figures to compare (listed by agy 1.5.21)."
+        },
+        "gemini-pro-orchestrator-argon": {
+          "on": "2026-12-01",
+          "reason": "Combines a planner and an executor and has no Artificial Analysis page, so it has no figures to compare (listed by agy 1.5.21)."
+        }
+      }
+    },
+    "codex": {
+      "capturedAt": "2026-12-18",
+      "listedBy": "models_cache.json of ~/.codex (codex 0.178.0, compatible with 0.179.0, has no command that lists models)",
+      "effortVia": "flag",
+      "efforts": ["low", "medium", "high", "xhigh", "max"],
+      "excludedEfforts": {
+        "ultra": "Artificial Analysis does not measure it, so it has no figure to compare; the owner's words: “no efforts AA does not measure”."
+      },
+      "note": "Captured on 2026-12-18 from ~/.codex/models_cache.json with codex 0.178.0 (compatible with 0.179.0) for the owner's account (plan Plus), listing 13 models: the 12 of 2026-11-17 and gpt-6.3-astra, which is left out. The effort `persistent` is offered only by gpt-6.3-astra and is not an effort of the models in use.",
+      "models": [
+        "gpt-6.2-sol",
+        "gpt-6.1-terra",
+        "gpt-6-luna",
+        {
+          "id": "gpt-6.3-astra",
+          "efforts": ["low", "medium", "high", "xhigh", "max", "ultra", "persistent"],
+          "excluded": "The owner keeps Astra out; on 2026-12-18, when the listing of codex 0.178.0 added GPT-6.3 Astra, he confirmed: «Si esta bien manten a astra fuera. y aplica el mantenimiento.» Decision A133 stands (the owner's decision of 2026-11-17: Astra sits at Fable's level of cost and intelligence and Aether does not use that tier); it does not re-enter by itself with a next generation, only by the owner's decision."
+        },
+        {
+          "id": "gpt-6.2-astra",
+          "excluded": "The owner keeps Astra out by decision of 2026-11-17: «Astra sigue fuera, es que astra s emueve en costos y niveles nivel fable y nuestro sistema nunca usa fable. me agradfa la nueva escalera configurala». Astra sits at Fable's level of cost and intelligence and Aether does not use that tier; it does not re-enter by itself with a next generation, only by the owner's decision."
+        },
+        {
+          "id": "gpt-6.1-sol",
+          "excluded": "Previous generation workhorse model of the line, replaced by GPT-6.2 Sol; Aether uses only the newest generation."
+        },
+        {
+          "id": "gpt-6-astra",
+          "excluded": "The owner keeps Astra out by decision of 2026-11-17: «Astra sigue fuera, es que astra s emueve en costos y niveles nivel fable y nuestro sistema nunca usa fable. me agradfa la nueva escalera configurala». Astra sits at Fable's level of cost and intelligence and Aether does not use that tier; it does not re-enter by itself with a next generation, only by the owner's decision."
+        },
+        {
+          "id": "gpt-6-sol",
+          "excluded": "Previous generation workhorse model of the line; Aether uses only the newest generation."
+        },
+        {
+          "id": "gpt-5.6-sol",
+          "excluded": "Older generation workhorse model of the line; Aether uses only the newest generation."
+        },
+        {
+          "id": "gpt-5.6-terra",
+          "excluded": "Older generation balanced model of the line; Aether uses only the newest generation."
+        },
+        {
+          "id": "gpt-5.6-luna",
+          "excluded": "Older generation fast model of the line; Aether uses only the newest generation."
+        },
+        {
+          "id": "gpt-reserve",
+          "excluded": "Codex hides this model (internal model with visibility hide)."
+        },
+        {
+          "id": "codex-auto-review",
+          "excluded": "Codex hides this model (internal automatic approval review model with visibility hide)."
+        }
+      ]
+    },
+    "grok": {
+      "capturedAt": "2026-10-13",
+      "listedBy": "grok models",
+      "effortVia": "flag",
+      "efforts": ["low","medium","high","xhigh"],
+      "note": "grok --help lists --reasoning-effort without its values; these four are the levels Aether uses, not a list the CLI printed",
+      "models": ["grok-4.7","grok-4.7-build-fast","grok-4.6","grok-4.5"],
+      "superseded": {
+        "grok-4.6": {"by": "grok-4.7", "on": "2026-11-13", "reason": "Grok 4.7 is the generation that replaces Grok 4.6 on the line; Aether uses only the newest generation."},
+        "grok-4.5": {"by": "grok-4.7", "on": "2026-11-13", "reason": "Grok 4.7 is the generation that replaces Grok 4.5 on the line; Aether uses only the newest generation."}
+      }
+    },
+    "muse": {
+      "capturedAt": "2026-10-27",
+      "listedBy": "muse serve (model/list)",
+      "effortVia": "flag",
+      "efforts": ["minimal","low","medium","high","xhigh","max"],
+      "note": "model/list of muse serve 1.4.14, asked over MSP with the owner's login and no model call: source providerCatalog, four models, of which muse-wonder-1.0 is the session's default. The first three list minimal to max; muse-spark-1.2 stops at xhigh. On 2026-10-19 (muse 1.4.10) the listing held only muse-wonder-full-1.0 and muse-spark-1.3 entered by the owner's decision as a model called but not listed (A94); the CLI lists it now, and muse-wonder-1.0 too (issue 108).",
+      "models": ["muse-wonder-1.0","muse-wonder-full-1.0","muse-spark-1.3","muse-spark-1.2"],
+      "superseded": {
+        "muse-spark-1.2": {"by": "muse-spark-1.3", "on": "2026-11-13", "reason": "Muse Spark 1.3 is the generation that replaces Muse Spark 1.2 on the line; Aether uses only the newest generation."}
+      }
+    }
+  }
+}

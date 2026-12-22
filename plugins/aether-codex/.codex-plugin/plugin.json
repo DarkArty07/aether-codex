@@ -1,0 +1,18 @@
+{
+  "name": "aether-codex",
+  "version": "0.3.1",
+  "description": "Lead de Aether en Codex CLI con diseño revisado, ejecución aislada por tareas y recuperación local.",
+  "author": { "name": "DarkArty07" },
+  "license": "MIT",
+  "skills": "./skills/",
+  "hooks": "./hooks/hooks.json",
+  "mcpServers": "./.mcp.json",
+  "interface": {
+    "displayName": "Aether Codex",
+    "shortDescription": "Dirige el diseño y la ejecución de un proyecto con Aether.",
+    "longDescription": "Coordina el diseño revisado, las dependencias, los worktrees, las pruebas y la integración desde Codex CLI. Se activa de forma explícita por hilo.",
+    "developerName": "DarkArty07",
+    "category": "Productivity",
+    "defaultPrompt": ["Activa Aether y revisa el estado del proyecto.", "Prepara un diseño revisado con Aether.", "Comprueba mi plan con Aether antes de ejecutarlo."]
+  }
+}

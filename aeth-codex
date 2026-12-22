@@ -1,0 +1,86 @@
+#!/usr/bin/env bash
+# Abre la interfaz interactiva de Codex en el directorio del usuario.
+set -euo pipefail
+
+root=$(dirname -- "$(readlink -f -- "$0")")
+# Entrada interna del servidor local del plugin. No lanza un segundo Codex.
+if [[ $# == 1 && $1 == --knowledge-server ]]; then
+  exec node "$root/plugins/aether-codex/lib/knowledge-server.js"
+fi
+mode=launch
+options=()
+while (($#)); do
+  case "$1" in
+    -h|--help)
+      cat <<'HELP'
+Uso: aeth-codex [opciones de Codex] [--] [mensaje]
+
+Abre un hilo de Codex y activa el Lead de Aether en el proyecto.
+  aeth-codex
+  aeth-codex "Revisa el estado del proyecto"
+  aeth-codex -C /ruta/al/proyecto --model MODELO "Comprueba el plan"
+
+  --check       Comprueba el plugin del perfil sin abrir un hilo
+  --dry-run     Muestra el comando de inicio sin ejecutarlo
+  --version     Muestra la versión del lanzador
+
+Escribe las opciones antes del mensaje. Usa -- si el texto empieza por un guion.
+HELP
+      exit 0 ;;
+    -V|--version) exec node -p '"aeth-codex " + require(process.argv[1]).version' "$root/package.json" ;;
+    --check) mode=check ;;
+    --dry-run) mode=preview ;;
+    --) shift; break ;;
+    -C|--cd|-m|--model|-p|--profile|-s|--sandbox|-a|--ask-for-approval|-c|--config|-i|--image|--add-dir|--enable|--disable|--local-provider|--remote|--remote-auth-token-env|--env)
+      if (($# < 2)); then
+        printf 'aeth-codex requiere un valor para %s.\n' "$1" >&2
+        exit 2
+      fi
+      options+=("$1" "$2")
+      shift ;;
+    -*) options+=("$1") ;;
+    *) break ;;
+  esac
+  shift
+done
+
+prompt='$aether-codex:aether Activa el Lead de Aether en este proyecto.'
+if (($#)); then
+  prompt+=$'\n\n'"$*"
+else
+  prompt+=' Confirma el estado y espera mis instrucciones.'
+fi
+launch=(codex "${options[@]}" -- "$prompt")
+if [[ $mode == preview ]]; then
+  printf 'codex'
+  printf ' %q' "${launch[@]:1}"
+  printf '\n'
+  exit 0
+fi
+if [[ -n ${AETHER_CODEX_WORKER:-} ]]; then
+  echo 'Un trabajador de Aether no puede iniciar otro Lead.' >&2
+  exit 1
+fi
+for tool in codex node; do
+  command -v "$tool" >/dev/null || { echo "Falta $tool en PATH." >&2; exit 127; }
+done
+
+# Acotar la consulta al origen local evita consultar todos los catálogos en cada inicio.
+if ! version=$(codex plugin list --marketplace aether-local --json | node -e '
+  let data
+  try { data = JSON.parse(require("node:fs").readFileSync(0,"utf8")) } catch { process.exit(1) }
+  const plugin = data.installed?.find(p=>p.pluginId==="aether-codex@aether-local" && p.installed && p.enabled)
+  if (!plugin) process.exit(1)
+  console.log(plugin.version)
+'); then
+  echo 'No se pudo verificar Aether Codex en el perfil actual. Revisa que el plugin esté habilitado.' >&2
+  printf 'Para instalarlo ejecuta bash %q\n' "$root/scripts/install-local.sh" >&2
+  exit 1
+fi
+if [[ $mode == check ]]; then
+  echo "Aether Codex $version habilitado en aether-local."
+  exit 0
+fi
+
+# Una sola entrada literal para Codex. El proceso conserva la terminal y recibe sus señales.
+exec "${launch[@]}"

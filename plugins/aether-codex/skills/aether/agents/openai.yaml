@@ -1,0 +1,6 @@
+interface:
+  display_name: "Aether"
+  short_description: "Activa el Lead de Aether en este hilo de Codex"
+  default_prompt: "Usa $aether-codex:aether para revisar el estado del proyecto y preparar el trabajo."
+policy:
+  allow_implicit_invocation: false

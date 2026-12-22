@@ -1,0 +1,10 @@
+{
+  "hooks": {
+    "SessionStart": [
+      { "hooks": [{ "type": "command", "command": "node \"$PLUGIN_ROOT/hooks/codex.js\"", "timeout": 8 }] }
+    ],
+    "PreToolUse": [
+      { "hooks": [{ "type": "command", "command": "node \"$PLUGIN_ROOT/hooks/codex.js\"", "timeout": 8 }] }
+    ]
+  }
+}

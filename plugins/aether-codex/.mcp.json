@@ -1,0 +1,9 @@
+{
+  "mcpServers": {
+    "aether_codex": {
+      "command": "aeth-codex",
+      "args": ["--knowledge-server"],
+      "env_vars": ["AETHER_CODEX_WORKER", "AETHER_DATA_DIR", "AETHER_SHARED_DIR"]
+    }
+  }
+}

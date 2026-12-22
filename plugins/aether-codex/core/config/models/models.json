@@ -1,0 +1,856 @@
+{
+  "generatedAt": "2026-12-21",
+  "source": "plugins/aether/config/models/aa-pages.json, from the model pages https://artificialanalysis.ai/models/<slug>",
+  "harnesses": ["claude","agy","codex","grok","muse"],
+  "listedOn": {"claude":"2026-12-21","agy":"2026-12-01","codex":"2026-12-18","grok":"2026-10-13","muse":"2026-10-27"},
+  "rules": {
+    "newest": "Each harness uses the newest available generation of a line it offers. an older one is declared superseded in harness-models.json, with its reason and date.",
+    "offered": "Only a model the CLI of a chosen harness lists is in, whatever Artificial Analysis lists; a model only the lane table names is not offered.",
+    "profiled": "Every model has a profile written from its maker's pages, with its sources and the date checked; without one the build exits 1."
+  },
+  "models": [
+    {
+      "harness": "claude",
+      "model": "claude-haiku-5-5",
+      "alias": "haiku",
+      "family": "claude-haiku-5-5",
+      "name": "Claude Haiku 5.5",
+      "maker": "Anthropic",
+      "released": "2026-10-07",
+      "effortVia": "flag",
+      "efforts": ["low","medium","high","xhigh","max"],
+      "scores": [
+        {"effort":"low","intelligence":17.2,"terminalBench":0.126,"priceInput":0.1,"priceOutput":0.5,"tokensPerSecond":225.6,"ttftSeconds":4.51},
+        {"effort":"medium","intelligence":22.1,"terminalBench":0.152,"priceInput":0.1,"priceOutput":0.5,"tokensPerSecond":227.7,"ttftSeconds":9.12},
+        {"effort":"high","intelligence":26.3,"terminalBench":0.217,"priceInput":0.1,"priceOutput":0.5,"tokensPerSecond":225.3,"ttftSeconds":17.43},
+        {"effort":"xhigh","intelligence":31.2,"terminalBench":0.293,"priceInput":0.1,"priceOutput":0.5,"tokensPerSecond":239.9,"ttftSeconds":42.75},
+        {"effort":"max","intelligence":34.1,"terminalBench":0.328,"priceInput":0.1,"priceOutput":0.5,"tokensPerSecond":256.9,"ttftSeconds":170.88}
+      ],
+      "lane": null,
+      "profile": {
+        "purpose": "\"For high-volume, latency-sensitive tasks such as classification, extraction, and routing.\" Its model page adds: \"built for high-volume, latency-sensitive work such as classification, routing, extraction, and subagent tasks.\" Comparative latency: fastest.",
+        "contextTokens": 1000000,
+        "maxOutputTokens": 128000,
+        "defaultEffort": "medium",
+        "price": {
+          "input": 0.1,
+          "output": 0.5,
+          "note": "per million tokens for a prompt up to 100,000 tokens; a prompt over 100,000 tokens pays $0.50 in and $2.50 out, five times as much, and the length counts every input token, cache reads and writes included; cache reads at $0.01 ($0.05 over 100,000), batch at 50% off"
+        },
+        "knowledgeCutoff": "2026-06",
+        "availability": "Claude API id claude-haiku-5-5; released 2026-10-07, not retired before 2027-10-07. Claude API, Amazon Bedrock, Google Cloud, Microsoft Foundry and Claude Platform on AWS. Each harness takes the efforts its entry lists.",
+        "caveats": [
+          "Adaptive thinking is on by default and effort is its main control; thinking can be disabled only at high effort or below, and a request that disables it at xhigh or max returns a 400 error.",
+          "At low effort in long agent prompts the model is more likely to skip a search, stop early, or skip a check (Anthropic's effort page): start at medium.",
+          "Its tokenizer counts the same text as about 30% more tokens than Claude Haiku 4.5.",
+          "It is the only current Claude model priced by prompt length; the others include the full 1M window at one price."
+        ],
+        "sources": [
+          "https://platform.claude.com/docs/en/models/overview",
+          "https://platform.claude.com/docs/en/models/haiku-5-5/overview",
+          "https://platform.claude.com/docs/en/about-claude/pricing",
+          "https://platform.claude.com/docs/en/build-with-claude/effort"
+        ],
+        "checked": "2026-10-14"
+      }
+    },
+    {
+      "harness": "claude",
+      "model": "claude-opus-5-6",
+      "alias": "opus",
+      "family": "claude-opus-5-6",
+      "name": "Claude Opus 5.6",
+      "maker": "Anthropic",
+      "released": "2026-12-21",
+      "effortVia": "flag",
+      "efforts": ["low","medium","high","xhigh","max"],
+      "scores": [
+        {"effort":"low","intelligence":58.7,"priceInput":4,"priceOutput":20,"tokensPerSecond":124.1,"ttftSeconds":6.65},
+        {"effort":"medium","intelligence":58.9,"priceInput":4,"priceOutput":20,"tokensPerSecond":124.6,"ttftSeconds":6.97},
+        {"effort":"high","intelligence":61.2,"priceInput":4,"priceOutput":20,"tokensPerSecond":130.3,"ttftSeconds":13.48},
+        {"effort":"xhigh","intelligence":62,"priceInput":4,"priceOutput":20,"tokensPerSecond":129.9,"ttftSeconds":23.75},
+        {"effort":"max","intelligence":64.8,"priceInput":4,"priceOutput":20,"tokensPerSecond":127.5,"ttftSeconds":120.74}
+      ],
+      "lane": null,
+      "profile": {
+        "purpose": "For long-running agentic coding and knowledge work.",
+        "contextTokens": 1000000,
+        "maxOutputTokens": 128000,
+        "defaultEffort": "medium",
+        "price": {"input":4,"output":20,"note":"USD per million tokens. Cache reads cost 5% of the input rate."},
+        "knowledgeCutoff": "2026-10",
+        "availability": "Claude API id claude-opus-5-6. Retirement no earlier than 2027-12-21.",
+        "caveats": ["The default effort applies to the API. Aether sets an explicit effort for each attempt."],
+        "sources": [
+          "https://platform.claude.com/docs/en/models/overview",
+          "https://platform.claude.com/docs/en/about-claude/pricing",
+          "https://www.anthropic.com/claude-opus-5-6-and-sonnet-5-6"
+        ],
+        "checked": "2026-12-22"
+      }
+    },
+    {
+      "harness": "claude",
+      "model": "claude-sonnet-5-6",
+      "alias": "sonnet",
+      "family": "claude-sonnet-5-6",
+      "name": "Claude Sonnet 5.6",
+      "maker": "Anthropic",
+      "released": "2026-12-21",
+      "effortVia": "flag",
+      "efforts": ["low","medium","high","xhigh","max"],
+      "scores": [
+        {"effort":"low","intelligence":45.9,"priceInput":2,"priceOutput":10,"tokensPerSecond":153.2,"ttftSeconds":5.63},
+        {"effort":"medium","intelligence":49.1,"priceInput":2,"priceOutput":10,"tokensPerSecond":155.1,"ttftSeconds":9.09},
+        {"effort":"high","intelligence":54.2,"priceInput":2,"priceOutput":10,"tokensPerSecond":159,"ttftSeconds":14.47},
+        {"effort":"xhigh","intelligence":57.4,"priceInput":2,"priceOutput":10,"tokensPerSecond":161.5,"ttftSeconds":39.64},
+        {"effort":"max","intelligence":59.1,"priceInput":2,"priceOutput":10,"tokensPerSecond":168.3,"ttftSeconds":147.83}
+      ],
+      "lane": null,
+      "profile": {
+        "purpose": "The best combination of speed and intelligence.",
+        "contextTokens": 1000000,
+        "maxOutputTokens": 128000,
+        "defaultEffort": "medium",
+        "price": {"input":2,"output":10,"note":"USD per million tokens. Cache reads cost 5% of the input rate."},
+        "knowledgeCutoff": "2026-10",
+        "availability": "Claude API id claude-sonnet-5-6. Retirement no earlier than 2027-12-21.",
+        "caveats": ["The default effort applies to the API. Aether sets an explicit effort for each attempt."],
+        "sources": [
+          "https://platform.claude.com/docs/en/models/overview",
+          "https://platform.claude.com/docs/en/about-claude/pricing",
+          "https://www.anthropic.com/claude-opus-5-6-and-sonnet-5-6"
+        ],
+        "checked": "2026-12-22"
+      }
+    },
+    {
+      "harness": "agy",
+      "model": "claude-opus-5-5",
+      "family": "claude-opus-5-5",
+      "name": "Claude Opus 5.5",
+      "maker": "Anthropic",
+      "released": "2026-09-22",
+      "effortVia": "id",
+      "efforts": ["low","medium","high"],
+      "ids": {"low":"claude-opus-5-5-low","medium":"claude-opus-5-5-medium","high":"claude-opus-5-5-high"},
+      "scores": [
+        {"effort":"low","intelligence":31.8,"terminalBench":0.313,"priceInput":4,"priceOutput":20,"tokensPerSecond":110,"ttftSeconds":4.96},
+        {"effort":"medium","intelligence":44.7,"terminalBench":0.525,"priceInput":4,"priceOutput":20,"tokensPerSecond":110.3,"ttftSeconds":13.49},
+        {"effort":"high","intelligence":47.6,"terminalBench":0.566,"priceInput":4,"priceOutput":20,"tokensPerSecond":109.1,"ttftSeconds":24}
+      ],
+      "lane": {"roles":["implementer","reviewer"]},
+      "profile": {
+        "purpose": "\"For long-running agentic coding and knowledge work.\" Anthropic's advice: start here for most workloads, and move to Fable 5.1 when evals on Opus 5.5 at higher effort still fall short. Comparative latency: moderate.",
+        "contextTokens": 1000000,
+        "maxOutputTokens": 128000,
+        "defaultEffort": "medium",
+        "price": {"input":4,"output":20,"note":"per million tokens; cache reads at 5% of the input price, batch at 50% off"},
+        "knowledgeCutoff": "2026-06",
+        "availability": "Claude API id claude-opus-5-5; not retired before 2027-09-22. Each harness takes the efforts its entry lists.",
+        "caveats": ["Thinking is always on (adaptive)."],
+        "sources": ["https://platform.claude.com/docs/en/models/overview"],
+        "checked": "2026-10-13"
+      }
+    },
+    {
+      "harness": "agy",
+      "model": "claude-sonnet-5-5",
+      "family": "claude-sonnet-5-5",
+      "name": "Claude Sonnet 5.5",
+      "maker": "Anthropic",
+      "released": "2026-09-28",
+      "effortVia": "id",
+      "efforts": ["low","medium","high"],
+      "ids": {"low":"claude-sonnet-5-5-low","medium":"claude-sonnet-5-5-medium","high":"claude-sonnet-5-5-high"},
+      "scores": [
+        {"effort":"low","intelligence":23.1,"terminalBench":0.207,"priceInput":2,"priceOutput":10,"tokensPerSecond":131.7,"ttftSeconds":3.12},
+        {"effort":"medium","intelligence":27.9,"terminalBench":0.298,"priceInput":2,"priceOutput":10,"tokensPerSecond":138.9,"ttftSeconds":4.86},
+        {"effort":"high","intelligence":37.7,"terminalBench":0.439,"priceInput":2,"priceOutput":10,"tokensPerSecond":139.2,"ttftSeconds":10.69}
+      ],
+      "lane": {"roles":["implementer","supervisor"]},
+      "profile": {
+        "purpose": "\"The best combination of speed and intelligence.\" Comparative latency: fast.",
+        "contextTokens": 1000000,
+        "maxOutputTokens": 128000,
+        "defaultEffort": "high",
+        "price": {"input":2,"output":10,"note":"per million tokens; cache reads at 5% of the input price, batch at 50% off"},
+        "knowledgeCutoff": "2026-06",
+        "availability": "Claude API id claude-sonnet-5-5; not retired before 2027-09-28. Each harness takes the efforts its entry lists.",
+        "caveats": ["Adaptive thinking: the model decides how much to think, steered by effort."],
+        "sources": ["https://platform.claude.com/docs/en/models/overview"],
+        "checked": "2026-10-13"
+      }
+    },
+    {
+      "harness": "agy",
+      "model": "gemini-4-hydrogen",
+      "family": "gemini-4-hydrogen",
+      "name": "Gemini 4 Hydrogen",
+      "maker": "Google",
+      "released": "2026-11-12",
+      "effortVia": "id",
+      "efforts": ["low","medium","high","xhigh"],
+      "ids": {"low":"gemini-4-hydrogen-low","medium":"gemini-4-hydrogen-medium","high":"gemini-4-hydrogen-high","xhigh":"gemini-4-hydrogen-xhigh"},
+      "scores": [
+        {"effort":"low","intelligence":22,"terminalBench":0.066,"priceInput":1.5,"priceOutput":7.5,"tokensPerSecond":187.5,"ttftSeconds":6.45},
+        {"effort":"medium","intelligence":36,"terminalBench":0.293,"priceInput":1.5,"priceOutput":7.5,"tokensPerSecond":200.8,"ttftSeconds":10.04},
+        {"effort":"high","intelligence":46.8,"terminalBench":0.54,"priceInput":1.5,"priceOutput":7.5,"tokensPerSecond":196.9,"ttftSeconds":12.88},
+        {"effort":"xhigh","intelligence":49.9,"terminalBench":0.535,"priceInput":1.5,"priceOutput":7.5,"tokensPerSecond":222,"ttftSeconds":36.86}
+      ],
+      "lane": {"roles":["implementer"]},
+      "profile": {
+        "purpose": "Offered by agy 1.5.8 at low, medium, high and xhigh, and the owner's intent is that it replaces Gemini 3.8 Flash; the maker's page was not read for this profile.",
+        "contextTokens": null,
+        "maxOutputTokens": null,
+        "defaultEffort": null,
+        "price": {
+          "input": 1.5,
+          "output": 7.5,
+          "note": "per million tokens; the agy list of 2026-11-13 and the Artificial Analysis photo of 2026-11-14 (priceInput, priceOutput) give the same price"
+        },
+        "knowledgeCutoff": null,
+        "availability": "Listed by agy 1.5.8 on 2026-11-13 at four efforts in the Gemini Models group; the Gemini API page was not read, so its availability there is not confirmed.",
+        "caveats": ["The maker's page was not read: contextTokens, maxOutputTokens, knowledgeCutoff and defaultEffort are null, not guessed."],
+        "sources": ["specs/038-aa-pages-hydrogen/evidence/README.md","plugins/aether/config/models/aa-pages.json"],
+        "checked": "2026-11-13"
+      }
+    },
+    {
+      "harness": "agy",
+      "model": "gemini-4-neon",
+      "family": "gemini-4-neon",
+      "name": "Gemini 4 Neon",
+      "maker": "Google",
+      "effortVia": "id",
+      "efforts": ["low","medium","high","xhigh"],
+      "ids": {"low":"gemini-4-neon-low","medium":"gemini-4-neon-medium","high":"gemini-4-neon-high","xhigh":"gemini-4-neon-xhigh"},
+      "scores": [
+        {"effort":"low","intelligence":38.8,"terminalBench":0.328,"priceInput":3,"priceOutput":15,"tokensPerSecond":122.4,"ttftSeconds":13.76},
+        {"effort":"medium","intelligence":50.5,"terminalBench":0.545,"priceInput":3,"priceOutput":15,"tokensPerSecond":126.5,"ttftSeconds":19.58},
+        {"effort":"high","intelligence":56.8,"terminalBench":0.616,"priceInput":3,"priceOutput":15,"tokensPerSecond":126.9,"ttftSeconds":26.38},
+        {"effort":"xhigh","intelligence":59.1,"terminalBench":0.636,"priceInput":3,"priceOutput":15,"tokensPerSecond":130.9,"ttftSeconds":54.38}
+      ],
+      "lane": {"roles":["implementer","supervisor","reviewer","judge","writer","examiner"]},
+      "profile": {
+        "purpose": "Offered by agy 1.5.21 at low, medium, high and xhigh, in the Gemini Models group; the owner's intent is that it takes the seats Gemini 4 Argon held, after Argon was dropped.",
+        "contextTokens": null,
+        "maxOutputTokens": null,
+        "defaultEffort": null,
+        "price": {
+          "input": 3,
+          "output": 15,
+          "cacheRead": 0.15,
+          "note": "per million tokens, from the Artificial Analysis model pages read on 2026-12-01 (priceInput 3, priceOutput 15, cacheReadPrice 0.15); the cache write price is not on the pages and is set at the input price, as for Hydrogen"
+        },
+        "knowledgeCutoff": null,
+        "availability": "Listed by agy since 2026-11-19 (agy 1.5.21 on 2026-12-01 lists gemini-4-neon-low, -medium, -high and -xhigh). The Gemini API page was not read, so its availability there is not confirmed.",
+        "caveats": [
+          "The maker's page was not read: contextTokens, maxOutputTokens, knowledgeCutoff and defaultEffort are null, not guessed.",
+          "Measured by Artificial Analysis on 2026-12-01 only: its figures are in config/models/aa-pages.json and config/pairs.json."
+        ],
+        "sources": ["plugins/aether/config/models/aa-pages.json","specs/048-model-watch-neon/evidence/aa-reading-2026-12-01.txt"],
+        "checked": "2026-12-01"
+      }
+    },
+    {
+      "harness": "codex",
+      "model": "gpt-6-luna",
+      "family": "gpt-6-luna",
+      "name": "GPT-6 Luna",
+      "maker": "OpenAI",
+      "released": "2026-09-22",
+      "effortVia": "flag",
+      "efforts": ["low","medium","high","xhigh","max"],
+      "scores": [
+        {"effort":"low","intelligence":8.9,"terminalBench":0,"priceInput":0.1,"priceOutput":0.5,"tokensPerSecond":120.3,"ttftSeconds":1.96},
+        {"effort":"medium","intelligence":16.3,"terminalBench":0.025,"priceInput":0.1,"priceOutput":0.5,"tokensPerSecond":128.8,"ttftSeconds":4.49},
+        {"effort":"high","intelligence":18.8,"terminalBench":0.045,"priceInput":0.1,"priceOutput":0.5,"tokensPerSecond":130.5,"ttftSeconds":8.98},
+        {"effort":"xhigh","intelligence":20.6,"terminalBench":0.081,"priceInput":0.1,"priceOutput":0.5,"tokensPerSecond":129.7,"ttftSeconds":14.41},
+        {"effort":"max","intelligence":24.4,"terminalBench":0.126,"priceInput":0.1,"priceOutput":0.5,"tokensPerSecond":141.1,"ttftSeconds":59.05}
+      ],
+      "lane": {"roles":["implementer"]},
+      "profile": {
+        "purpose": "«Fast and affordable model for easier tasks.»",
+        "contextTokens": 272000,
+        "maxOutputTokens": null,
+        "defaultEffort": "medium",
+        "price": {"input":0.1,"output":0.5,"note":"per million tokens"},
+        "knowledgeCutoff": null,
+        "availability": "Codex CLI (codex exec).",
+        "caveats": [],
+        "sources": ["https://platform.openai.com/docs/models"],
+        "checked": "2026-10-29"
+      }
+    },
+    {
+      "harness": "codex",
+      "model": "gpt-6.1-terra",
+      "family": "gpt-6-1-terra",
+      "name": "GPT-6.1 Terra",
+      "maker": "OpenAI",
+      "released": "2026-10-26",
+      "effortVia": "flag",
+      "efforts": ["low","medium","high","xhigh","max"],
+      "scores": [
+        {"effort":"low","intelligence":25,"terminalBench":0.152,"priceInput":1,"priceOutput":5,"tokensPerSecond":60.1,"ttftSeconds":2.65},
+        {"effort":"medium","intelligence":33.7,"terminalBench":0.323,"priceInput":1,"priceOutput":5,"tokensPerSecond":57,"ttftSeconds":5.43},
+        {"effort":"high","intelligence":37.9,"terminalBench":0.419,"priceInput":1,"priceOutput":5,"tokensPerSecond":60.1,"ttftSeconds":11.25},
+        {"effort":"xhigh","intelligence":41.1,"terminalBench":0.465,"priceInput":1,"priceOutput":5,"tokensPerSecond":59.7,"ttftSeconds":34.88},
+        {"effort":"max","intelligence":47,"terminalBench":0.556,"priceInput":1,"priceOutput":5,"tokensPerSecond":61.9,"ttftSeconds":179.24}
+      ],
+      "lane": {"roles":["implementer","supervisor"]},
+      "profile": {
+        "purpose": "«GPT-6.1 Terra Codex model.»",
+        "contextTokens": 500000,
+        "maxOutputTokens": null,
+        "defaultEffort": "low",
+        "price": {"input":1,"output":5,"note":"per million tokens"},
+        "knowledgeCutoff": null,
+        "availability": "Codex CLI (codex exec).",
+        "caveats": [],
+        "sources": ["https://platform.openai.com/docs/models"],
+        "checked": "2026-10-29"
+      }
+    },
+    {
+      "harness": "codex",
+      "model": "gpt-6.2-sol",
+      "family": "gpt-6-2-sol",
+      "name": "GPT-6.2 Sol",
+      "maker": "OpenAI",
+      "effortVia": "flag",
+      "efforts": ["low","medium","high","xhigh","max"],
+      "scores": [
+        {"effort":"low","intelligence":35.9,"terminalBench":0.379,"priceInput":2,"priceOutput":10,"tokensPerSecond":64.2,"ttftSeconds":1.61},
+        {"effort":"medium","intelligence":47.9,"terminalBench":0.561,"priceInput":2,"priceOutput":10,"tokensPerSecond":68.5,"ttftSeconds":2.8},
+        {"effort":"high","intelligence":51.1,"terminalBench":0.586,"priceInput":2,"priceOutput":10,"tokensPerSecond":68.3,"ttftSeconds":11.48},
+        {"effort":"xhigh","intelligence":51.8,"terminalBench":0.561,"priceInput":2,"priceOutput":10,"tokensPerSecond":69.6,"ttftSeconds":38.62},
+        {"effort":"max","intelligence":53.8,"terminalBench":0.601,"priceInput":2,"priceOutput":10,"tokensPerSecond":66.9,"ttftSeconds":89.81}
+      ],
+      "lane": {"roles":["implementer","supervisor","reviewer"]},
+      "profile": {
+        "purpose": "«Fast, go-to model for coding and everyday work.»",
+        "contextTokens": 500000,
+        "maxOutputTokens": null,
+        "defaultEffort": "low",
+        "price": {"input":2,"output":10,"note":"per million tokens"},
+        "knowledgeCutoff": null,
+        "availability": "Codex CLI (codex exec).",
+        "caveats": [],
+        "sources": ["~/.codex/models_cache.json (codex-cli 0.166.0, read 2026-11-17)","plugins/aether/config/models/aa-pages.json"],
+        "checked": "2026-11-17"
+      }
+    },
+    {
+      "harness": "grok",
+      "model": "grok-4.7",
+      "family": "grok-4-7",
+      "name": "Grok 4.7",
+      "maker": "xAI (SpaceXAI)",
+      "released": "2026-09-21",
+      "effortVia": "flag",
+      "efforts": ["low","medium","high","xhigh"],
+      "scores": [
+        {"effort":"low","intelligence":27.8,"terminalBench":0.162,"priceInput":2,"priceOutput":6,"tokensPerSecond":66.3,"ttftSeconds":9.8},
+        {"effort":"high","intelligence":33.3,"terminalBench":0.247,"priceInput":2,"priceOutput":6,"tokensPerSecond":75.6,"ttftSeconds":34.49},
+        {"effort":"xhigh","intelligence":34,"terminalBench":0.258,"priceInput":2,"priceOutput":6,"tokensPerSecond":70.2,"ttftSeconds":57.01}
+      ],
+      "lane": {"roles":["implementer"]},
+      "profile": {
+        "purpose": "\"Frontier model, built for coding, agentic tasks, and knowledge work.\" The default model of Grok Build.",
+        "contextTokens": 500000,
+        "maxOutputTokens": null,
+        "defaultEffort": "high",
+        "price": {
+          "input": 2,
+          "output": 6,
+          "note": "per million tokens on the xAI API; cached input and long-context rates are not on the docs page; the US regional endpoint adds 10%"
+        },
+        "knowledgeCutoff": "2026-05",
+        "availability": "xAI API (id grok-4.7), Grok Build (default), Cursor on all plans, OpenRouter, Vercel and Cloudflare gateways.",
+        "caveats": ["The docs say there is no text output limit.","Artificial Analysis measured low, high and xhigh, not medium."],
+        "sources": ["https://docs.x.ai/developers/grok-4-7"],
+        "checked": "2026-10-13"
+      }
+    },
+    {
+      "harness": "muse",
+      "model": "muse-spark-1.3",
+      "family": "muse-spark-1-3",
+      "name": "Muse Spark 1.3",
+      "maker": "Meta",
+      "released": "2026-09-02",
+      "effortVia": "flag",
+      "efforts": ["minimal","low","medium","high","xhigh","max"],
+      "scores": [{"effort":"max","intelligence":36.6,"terminalBench":0.333,"priceInput":1.25,"priceOutput":4.25,"tokensPerSecond":119.2,"ttftSeconds":23.8}],
+      "lane": {"roles":["implementer","reviewer"]},
+      "profile": {
+        "purpose": "\"Latest version\", \"Recommended for new work\", for \"high-volume or cost-sensitive work\".",
+        "contextTokens": 1048576,
+        "maxOutputTokens": null,
+        "defaultEffort": "high",
+        "price": {"input":1.25,"output":4.25,"note":"per million tokens on the Meta API; cached input 0.15"},
+        "knowledgeCutoff": null,
+        "availability": "Meta API (id muse-spark-1.3) and Muse Code CLI. Each harness takes the efforts its entry lists.",
+        "caveats": [
+          "Prices come from a summary of Meta's pages, to be checked against the page.",
+          "The contributor-mode variant trains Meta models in exchange for lower price and does not support max effort; Aether excludes contributor mode."
+        ],
+        "sources": ["https://dev.meta.ai/docs/models","https://dev.meta.ai/docs/pricing-rate-limits"],
+        "checked": "2026-10-19"
+      }
+    },
+    {
+      "harness": "muse",
+      "model": "muse-wonder-1.0",
+      "family": "muse-wonder-1-0",
+      "name": "Muse Wonder 1.0",
+      "maker": "Meta",
+      "effortVia": "flag",
+      "efforts": ["minimal","low","medium","high","xhigh","max"],
+      "scores": [{"effort":"max","intelligence":39.9,"terminalBench":0.52,"priceInput":4,"priceOutput":20,"tokensPerSecond":99.8,"ttftSeconds":25.49}],
+      "lane": {"roles":["implementer","reviewer"]},
+      "profile": {
+        "purpose": "Preview; for \"complex multi-file changes\" and long-horizon agentic work.",
+        "contextTokens": 1048576,
+        "maxOutputTokens": null,
+        "defaultEffort": "high",
+        "price": {"input":4,"output":20,"note":"per million tokens on the Meta API; cached input 0.20"},
+        "knowledgeCutoff": null,
+        "availability": "Meta API (id muse-wonder-1.0, preview) and Muse Code CLI. Each harness takes the efforts its entry lists.",
+        "caveats": ["Prices come from a summary of Meta's pages, to be checked against the page.","Preview model; contributor mode is not offered."],
+        "sources": ["https://dev.meta.ai/docs/models","https://dev.meta.ai/docs/pricing-rate-limits"],
+        "checked": "2026-10-19"
+      }
+    }
+  ],
+  "excluded": [
+    {
+      "harness": "claude",
+      "model": "claude-fable-5-1",
+      "alias": "fable",
+      "family": "claude-fable-5-1",
+      "name": "Claude Fable 5.1",
+      "maker": "Anthropic",
+      "released": "2026-09-01",
+      "effortVia": "flag",
+      "efforts": ["low","medium","high","xhigh","max"],
+      "scores": [],
+      "lane": null,
+      "profile": {
+        "purpose": "\"For demanding reasoning and long-horizon agentic work.\" Anthropic's advice: for most workloads start with Opus 5.5, and use Fable 5.1 for demanding reasoning and long-horizon agentic work, or when evals on Opus 5.5 at higher effort still fall short. Comparative latency: slower.",
+        "contextTokens": 1000000,
+        "maxOutputTokens": 128000,
+        "defaultEffort": "high",
+        "price": {"input":10,"output":50,"note":"per million tokens; cache reads at 2.5% of the input price ($0.25), batch at 50% off"},
+        "knowledgeCutoff": "2026-06",
+        "availability": "Claude API id claude-fable-5-1; released 2026-09-01, not retired before 2027-09-01. Claude API, Amazon Bedrock, Google Cloud, Microsoft Foundry and Claude Platform on AWS. Each harness takes the efforts its entry lists.",
+        "caveats": [
+          "Thinking is always on (adaptive), and it is the only thinking mode.",
+          "Forced tool use returns an error, and only Fable 5.1 and Mythos 5.1 can read its thinking blocks, which editing earlier turns invalidates.",
+          "Claude Mythos 5.1 has the same capabilities and the same price, and is offered only to organizations Anthropic's verification programs have verified."
+        ],
+        "sources": [
+          "https://platform.claude.com/docs/en/models/overview",
+          "https://platform.claude.com/docs/en/models/fable-5-1/overview",
+          "https://platform.claude.com/docs/en/about-claude/pricing",
+          "https://platform.claude.com/docs/en/build-with-claude/effort"
+        ],
+        "checked": "2026-10-14"
+      },
+      "reason": "The owner keeps Fable out until Fable 5.5 (decision A43).",
+      "price": null
+    },
+    {
+      "harness": "codex",
+      "model": "codex-auto-review",
+      "family": "codex-auto-review",
+      "name": "Codex Auto Review",
+      "maker": "OpenAI",
+      "effortVia": "flag",
+      "efforts": ["low","medium","high","xhigh","max"],
+      "scores": [],
+      "lane": null,
+      "profile": {
+        "purpose": "«Automatic approval review model for Codex.»",
+        "contextTokens": 272000,
+        "maxOutputTokens": null,
+        "defaultEffort": "medium",
+        "price": null,
+        "knowledgeCutoff": null,
+        "availability": "Codex CLI (codex exec).",
+        "caveats": [],
+        "sources": ["https://platform.openai.com/docs/models"],
+        "checked": "2026-10-29"
+      },
+      "reason": "Codex hides this model (internal automatic approval review model with visibility hide).",
+      "price": null
+    },
+    {
+      "harness": "codex",
+      "model": "gpt-5.6-luna",
+      "family": "gpt-5-6-luna",
+      "name": "GPT-5.6 Luna",
+      "maker": "OpenAI",
+      "released": "2026-07-09",
+      "effortVia": "flag",
+      "efforts": ["low","medium","high","xhigh","max"],
+      "scores": [],
+      "lane": null,
+      "profile": {
+        "purpose": "«Older fast and efficient model.»",
+        "contextTokens": 272000,
+        "maxOutputTokens": null,
+        "defaultEffort": "medium",
+        "price": null,
+        "knowledgeCutoff": null,
+        "availability": "Codex CLI (codex exec).",
+        "caveats": [],
+        "sources": ["https://platform.openai.com/docs/models"],
+        "checked": "2026-10-29"
+      },
+      "reason": "Older generation fast model of the line; Aether uses only the newest generation.",
+      "price": null
+    },
+    {
+      "harness": "codex",
+      "model": "gpt-5.6-sol",
+      "family": "gpt-5-6-sol",
+      "name": "GPT-5.6 Sol",
+      "maker": "OpenAI",
+      "released": "2026-07-09",
+      "effortVia": "flag",
+      "efforts": ["low","medium","high","xhigh","max"],
+      "scores": [],
+      "lane": null,
+      "profile": {
+        "purpose": "«Older generation workhorse model.»",
+        "contextTokens": 272000,
+        "maxOutputTokens": null,
+        "defaultEffort": "low",
+        "price": null,
+        "knowledgeCutoff": null,
+        "availability": "Codex CLI (codex exec).",
+        "caveats": [],
+        "sources": ["https://platform.openai.com/docs/models"],
+        "checked": "2026-10-29"
+      },
+      "reason": "Older generation workhorse model of the line; Aether uses only the newest generation.",
+      "price": null
+    },
+    {
+      "harness": "codex",
+      "model": "gpt-5.6-terra",
+      "family": "gpt-5-6-terra",
+      "name": "GPT-5.6 Terra",
+      "maker": "OpenAI",
+      "released": "2026-07-09",
+      "effortVia": "flag",
+      "efforts": ["low","medium","high","xhigh","max"],
+      "scores": [],
+      "lane": null,
+      "profile": {
+        "purpose": "«Older balanced model for straightforward work.»",
+        "contextTokens": 272000,
+        "maxOutputTokens": null,
+        "defaultEffort": "medium",
+        "price": null,
+        "knowledgeCutoff": null,
+        "availability": "Codex CLI (codex exec).",
+        "caveats": [],
+        "sources": ["https://platform.openai.com/docs/models"],
+        "checked": "2026-10-29"
+      },
+      "reason": "Older generation balanced model of the line; Aether uses only the newest generation.",
+      "price": null
+    },
+    {
+      "harness": "codex",
+      "model": "gpt-6-astra",
+      "family": "gpt-6-astra",
+      "name": "GPT-6 Astra",
+      "maker": "OpenAI",
+      "released": "2026-09-03",
+      "effortVia": "flag",
+      "efforts": ["low","medium","high","xhigh","max"],
+      "scores": [],
+      "lane": null,
+      "profile": {
+        "purpose": "«Frontier intelligence for the most demanding work.»",
+        "contextTokens": 272000,
+        "maxOutputTokens": null,
+        "defaultEffort": "low",
+        "price": {"input":10,"output":50,"note":"per million tokens"},
+        "knowledgeCutoff": null,
+        "availability": "Codex CLI (codex exec).",
+        "caveats": [],
+        "sources": ["https://platform.openai.com/docs/models"],
+        "checked": "2026-10-29"
+      },
+      "reason": "The owner keeps Astra out by decision of 2026-11-17: «Astra sigue fuera, es que astra s emueve en costos y niveles nivel fable y nuestro sistema nunca usa fable. me agradfa la nueva escalera configurala». Astra sits at Fable's level of cost and intelligence and Aether does not use that tier; it does not re-enter by itself with a next generation, only by the owner's decision.",
+      "price": null
+    },
+    {
+      "harness": "codex",
+      "model": "gpt-6-sol",
+      "family": "gpt-6-sol",
+      "name": "GPT-6 Sol",
+      "maker": "OpenAI",
+      "released": "2026-09-22",
+      "effortVia": "flag",
+      "efforts": ["low","medium","high","xhigh","max"],
+      "scores": [],
+      "lane": null,
+      "profile": {
+        "purpose": "«Previous generation workhorse model.»",
+        "contextTokens": 272000,
+        "maxOutputTokens": null,
+        "defaultEffort": "medium",
+        "price": null,
+        "knowledgeCutoff": null,
+        "availability": "Codex CLI (codex exec).",
+        "caveats": [],
+        "sources": ["https://platform.openai.com/docs/models"],
+        "checked": "2026-10-29"
+      },
+      "reason": "Previous generation workhorse model of the line; Aether uses only the newest generation.",
+      "price": null
+    },
+    {
+      "harness": "codex",
+      "model": "gpt-6.1-sol",
+      "family": "gpt-6-1-sol",
+      "name": "GPT-6.1 Sol",
+      "maker": "OpenAI",
+      "released": "2026-09-29",
+      "effortVia": "flag",
+      "efforts": ["low","medium","high","xhigh","max"],
+      "scores": [],
+      "lane": null,
+      "profile": {
+        "purpose": "«Latest workhorse model for coding and everyday work.»",
+        "contextTokens": 500000,
+        "maxOutputTokens": null,
+        "defaultEffort": "low",
+        "price": {"input":2,"output":10,"note":"per million tokens"},
+        "knowledgeCutoff": null,
+        "availability": "Codex CLI (codex exec).",
+        "caveats": [],
+        "sources": ["https://platform.openai.com/docs/models"],
+        "checked": "2026-10-29"
+      },
+      "reason": "Previous generation workhorse model of the line, replaced by GPT-6.2 Sol; Aether uses only the newest generation.",
+      "price": null
+    },
+    {
+      "harness": "codex",
+      "model": "gpt-6.2-astra",
+      "family": "gpt-6-2-astra",
+      "name": "GPT-6.2 Astra",
+      "maker": "OpenAI",
+      "effortVia": "flag",
+      "efforts": ["low","medium","high","xhigh","max"],
+      "scores": [],
+      "lane": null,
+      "profile": {
+        "purpose": "«Our most capable model for complex coding and professional work.»",
+        "contextTokens": 272000,
+        "maxOutputTokens": null,
+        "defaultEffort": "low",
+        "price": {"input":8,"output":40,"note":"per million tokens"},
+        "knowledgeCutoff": null,
+        "availability": "Codex CLI (codex exec).",
+        "caveats": [],
+        "sources": ["~/.codex/models_cache.json (codex-cli 0.166.0, read 2026-11-17)","plugins/aether/config/models/aa-pages.json"],
+        "checked": "2026-11-17"
+      },
+      "reason": "The owner keeps Astra out by decision of 2026-11-17: «Astra sigue fuera, es que astra s emueve en costos y niveles nivel fable y nuestro sistema nunca usa fable. me agradfa la nueva escalera configurala». Astra sits at Fable's level of cost and intelligence and Aether does not use that tier; it does not re-enter by itself with a next generation, only by the owner's decision.",
+      "price": null
+    },
+    {
+      "harness": "codex",
+      "model": "gpt-6.3-astra",
+      "family": "gpt-6-3-astra",
+      "name": "GPT-6.3 Astra",
+      "maker": "OpenAI",
+      "effortVia": "flag",
+      "efforts": ["low","medium","high","xhigh","max","ultra","persistent"],
+      "scores": [],
+      "lane": null,
+      "profile": {
+        "purpose": "«Our most capable and intuitive model.»",
+        "contextTokens": 272000,
+        "maxOutputTokens": null,
+        "defaultEffort": "medium",
+        "price": {"input":8,"output":40,"note":"per million tokens; cache read 0.4"},
+        "knowledgeCutoff": null,
+        "availability": "Codex CLI (codex exec).",
+        "caveats": [],
+        "sources": ["~/.codex/models_cache.json (codex-cli 0.178.0, read 2026-12-18)","https://artificialanalysis.ai/models/gpt-6-3-astra"],
+        "checked": "2026-12-18"
+      },
+      "reason": "The owner keeps Astra out; on 2026-12-18, when the listing of codex 0.178.0 added GPT-6.3 Astra, he confirmed: «Si esta bien manten a astra fuera. y aplica el mantenimiento.» Decision A133 stands (the owner's decision of 2026-11-17: Astra sits at Fable's level of cost and intelligence and Aether does not use that tier); it does not re-enter by itself with a next generation, only by the owner's decision.",
+      "price": null
+    },
+    {
+      "harness": "codex",
+      "model": "gpt-reserve",
+      "family": "gpt-reserve",
+      "name": "GPT-Reserve",
+      "maker": "OpenAI",
+      "effortVia": "flag",
+      "efforts": ["low","medium","high","xhigh","max"],
+      "scores": [],
+      "lane": null,
+      "profile": {
+        "purpose": "«Fast and affordable agentic coding model.»",
+        "contextTokens": 272000,
+        "maxOutputTokens": null,
+        "defaultEffort": "medium",
+        "price": null,
+        "knowledgeCutoff": null,
+        "availability": "Codex CLI (codex exec).",
+        "caveats": [],
+        "sources": ["https://platform.openai.com/docs/models"],
+        "checked": "2026-10-29"
+      },
+      "reason": "Codex hides this model (internal model with visibility hide).",
+      "price": null
+    }
+  ],
+  "notOffered": [],
+  "withoutFigures": [
+    {
+      "harness": "grok",
+      "model": "grok-4.7-build-fast",
+      "family": "grok-4-7-build-fast",
+      "name": "Grok 4.7 Fast",
+      "maker": "xAI (SpaceXAI)",
+      "effortVia": "flag",
+      "efforts": ["low","medium","high","xhigh"],
+      "scores": [],
+      "lane": null,
+      "profile": {
+        "purpose": "The same Grok 4.7 served on faster infrastructure: faster and dearer, not a different or smaller model.",
+        "contextTokens": 500000,
+        "maxOutputTokens": null,
+        "defaultEffort": "high",
+        "price": {
+          "input": 4,
+          "output": 12,
+          "note": "2x the Grok 4.7 token rates (1.5x for long-context requests), per the docs; billed through the plan in Cursor and Grok Build, not through the API"
+        },
+        "knowledgeCutoff": "2026-05",
+        "availability": "Only in Cursor and Grok Build, billed through the plan there; not in Grok Build's free tier; not on the public xAI API.",
+        "caveats": [
+          "Not a cheap lane: it is billed through the plan at twice the token price of Grok 4.7, and the lane table does not list it.",
+          "xAI's page does not give the model id and does not mention `build-fast`: that this id is the Fast variant rests on the owner's word and on `grok models` listing it.",
+          "The docs do not state the speed multiple; third-party sites say about 2x output speed.",
+          "Artificial Analysis has no entry for it, so it has no scores here; its quality is Grok 4.7's."
+        ],
+        "sources": ["https://docs.x.ai/developers/grok-4-7"],
+        "checked": "2026-10-13"
+      },
+      "note": "offered, with no Artificial Analysis entry, so no figures; not a lane: the lane table does not list it"
+    },
+    {
+      "harness": "muse",
+      "model": "muse-wonder-full-1.0",
+      "family": "muse-wonder-full-1-0",
+      "name": "Muse Wonder Full 1.0",
+      "maker": "Meta",
+      "effortVia": "flag",
+      "efforts": ["minimal","low","medium","high","xhigh","max"],
+      "scores": [],
+      "lane": {"roles":["implementer","reviewer"]},
+      "profile": {
+        "purpose": "Flagship coding model available only in Muse Code on the Power Usage and Maximum Usage plans.",
+        "contextTokens": 1048576,
+        "maxOutputTokens": null,
+        "defaultEffort": "high",
+        "price": null,
+        "knowledgeCutoff": null,
+        "availability": "Available only in Muse Code on the Power Usage and Maximum Usage plans; not on the Meta API.",
+        "caveats": [
+          "Prices come from a summary of Meta's pages, to be checked against the page.",
+          "Not an API model; requires a Muse Code Power or Maximum subscription plan."
+        ],
+        "sources": ["https://dev.meta.ai/docs/models","https://dev.meta.ai/docs/muse-code/subscriptions"],
+        "checked": "2026-10-19"
+      },
+      "note": "offered, with no Artificial Analysis entry, so no figures"
+    }
+  ],
+  "superseded": [
+    {
+      "harness": "agy",
+      "id": "gemini-3.8-flash",
+      "supersededBy": "gemini-4-hydrogen",
+      "on": "2026-11-13",
+      "reason": "The owner, 2026-11-13: «hydrogen esta pensnaod para reemplazar a 3.8 flash». Gemini 4 Hydrogen replaces Gemini 3.8 Flash.",
+      "figures": "Photo of 2026-11-14: Flash high intelligence 30.8, cost per task US$ 7.766, code 19.7 %; Hydrogen medium intelligence 41.2, US$ 0.798, code 29.29 %; Hydrogen high intelligence 50.8, US$ 1.873, code 54.04 %."
+    },
+    {
+      "harness": "agy",
+      "id": "gemini-4-argon",
+      "supersededBy": "gemini-4-neon",
+      "on": "2026-12-01",
+      "reason": "agy 1.5.21 rejects gemini-4-argon-high since 2026-12-01 («is not recognized as a known model»), and the owner, 2026-12-01: «dejamos fuera a carbon y argon». Neon is listed in its place and dominates Argon: Neon high 59.8 at US$ 3.743 against Argon high 50.5 at US$ 7.062 (Artificial Analysis, 2026-12-01).",
+      "figures": "Artificial Analysis, read 2026-12-01: Argon high intelligence 50.5, cost per task US$ 7.062; Neon high 59.8, US$ 3.743; Neon xhigh 61.5, US$ 6.445."
+    },
+    {
+      "harness": "grok",
+      "id": "grok-4.5",
+      "supersededBy": "grok-4.7",
+      "on": "2026-11-13",
+      "reason": "Grok 4.7 is the generation that replaces Grok 4.5 on the line; Aether uses only the newest generation."
+    },
+    {
+      "harness": "grok",
+      "id": "grok-4.6",
+      "supersededBy": "grok-4.7",
+      "on": "2026-11-13",
+      "reason": "Grok 4.7 is the generation that replaces Grok 4.6 on the line; Aether uses only the newest generation."
+    },
+    {
+      "harness": "muse",
+      "id": "muse-spark-1.2",
+      "supersededBy": "muse-spark-1.3",
+      "on": "2026-11-13",
+      "reason": "Muse Spark 1.3 is the generation that replaces Muse Spark 1.2 on the line; Aether uses only the newest generation."
+    }
+  ],
+  "outOfScope": [
+    {
+      "harness": "agy",
+      "model": "gemini-4-carbon",
+      "reason": "Out of choice by the owner, 2026-12-01: «dejamos fuera a carbon y argon». Gemini 4 Neon dominates each Carbon row by the figures of Artificial Analysis of 2026-12-01: Neon xhigh 61.5 at US$ 6.445 against Carbon high 60.1 at US$ 7.756; Neon high 59.8 at US$ 3.743 against Carbon medium 58.4 at US$ 6.586; Neon medium 54.9 at US$ 1.905 against Carbon low 54.2 at US$ 7.187.",
+      "on": "2026-12-01"
+    },
+    {
+      "harness": "agy",
+      "model": "gemini-pro-orchestrator",
+      "reason": "Combines a planner and an executor and has no Artificial Analysis page, so it has no figures to compare (listed by agy 1.5.21).",
+      "on": "2026-12-01"
+    },
+    {
+      "harness": "agy",
+      "model": "gemini-pro-orchestrator-argon",
+      "reason": "Combines a planner and an executor and has no Artificial Analysis page, so it has no figures to compare (listed by agy 1.5.21).",
+      "on": "2026-12-01"
+    },
+    {
+      "harness": "agy",
+      "model": "gemini-pro-orchestrator-neon",
+      "reason": "Combines a planner and an executor and has no Artificial Analysis page, so it has no figures to compare (listed by agy 1.5.21).",
+      "on": "2026-12-01"
+    },
+    {
+      "harness": "agy",
+      "model": "gpt-oss-120b",
+      "reason": "listed by agy, released 2025-08-05, before the index's 2026-01-01 cut; no Artificial Analysis page is read for it",
+      "on": "2026-11-13"
+    }
+  ]
+}

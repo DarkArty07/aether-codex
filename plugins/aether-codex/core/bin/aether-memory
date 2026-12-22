@@ -1,0 +1,10 @@
+#!/usr/bin/env node
+'use strict'
+
+// aether-memory <path|show|init-owner|link>
+// Manages ~/.aether/memory/ (OWNER.md and per-project <repoKey>/MEMORY.md) across harnesses.
+
+const path = require('node:path')
+const memory = require(path.join(__dirname, '..', 'lib', 'memory.js'))
+
+process.exitCode = memory.main(process.argv.slice(2))

@@ -1,0 +1,54 @@
+#!/usr/bin/env node
+'use strict'
+
+// aether-exam store <specs/NNN-topic> [--from <dir>] [--replace]   keeps an exam (default: .aether/exam/ of this
+//                                                        checkout, which is removed once it is kept). It adds to a
+//                                                        stored exam, by id, unless --replace; the exam replaced stays
+//                                                        in <feature>.prev/
+// aether-exam run <specs/NNN-topic> [--ref <commit>]    runs it on a commit (default: HEAD) in a disposable
+//                                                        worktree; ok is false when a test failed twice
+// aether-exam recover <specs/NNN-topic>                 lists checkout .aether/exam/ tests and index marks
+// aether-exam ids <specs/NNN-topic>                     lists stored exam test ids and criteria
+//
+// Prints one JSON line. Exits 1 only when the command itself fails.
+
+const path = require('node:path')
+const lib = path.join(__dirname, '..', 'lib')
+const exam = require(path.join(lib, 'exam.js'))
+
+const USAGE = 'usage: aether-exam store <specs/NNN-topic> [--from <dir> (default: .aether/exam/)] [--replace] | run <specs/NNN-topic> [--ref <commit>] | recover <specs/NNN-topic> | ids <specs/NNN-topic>'
+
+function value(args, flag) {
+  const i = args.indexOf(flag)
+  if (i === -1) return null
+  const next = args[i + 1]
+  if (next === undefined || next.startsWith('--')) throw new Error(`${flag} needs a value`)
+  return next
+}
+
+function main(argv) {
+  const [verb, feature, ...rest] = argv
+  const cwd = process.cwd()
+  if (!['store', 'run', 'recover', 'ids'].includes(verb) || !feature || feature.startsWith('--')) throw new Error(USAGE)
+  const normalized = feature.replace(/\/+$/, '')
+  if (verb === 'store') {
+    const from = value(rest, '--from')
+    return exam.storeCheckout(cwd, normalized, from, { replace: rest.includes('--replace') })
+  }
+  if (verb === 'recover') {
+    if (rest.length > 0) throw new Error(USAGE)
+    return exam.recoverCheckout(cwd, normalized)
+  }
+  if (verb === 'ids') {
+    if (rest.length > 0) throw new Error(USAGE)
+    return exam.idsCheckout(cwd, normalized)
+  }
+  return exam.runExam(cwd, normalized, { ref: value(rest, '--ref') ?? 'HEAD' })
+}
+
+try {
+  process.stdout.write(`${JSON.stringify(main(process.argv.slice(2)))}\n`)
+} catch (err) {
+  process.stdout.write(`${JSON.stringify({ error: err.message })}\n`)
+  process.exitCode = 1
+}

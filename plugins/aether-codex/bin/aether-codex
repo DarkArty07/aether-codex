@@ -1,0 +1,114 @@
+#!/usr/bin/env node
+'use strict'
+
+const path = require('node:path')
+const fs = require('node:fs')
+const { parseArgs } = require('node:util')
+const { spawnSync } = require('node:child_process')
+const host = require('../lib/project')
+host.configure()
+const { execute, list, status, pause } = require('../lib/coordinator')
+const { prepare } = require('../lib/requests')
+const { reviewSkill } = require('../core/lib/skill-review')
+const { findNextSpec } = require('../core/lib/plan-number')
+const manifest = require('../.codex-plugin/plugin.json')
+const version = manifest.version
+
+const usage = [
+  'Aether Codex ' + version,
+  '  doctor                         Comprueba dependencias locales',
+  '  start | stop | context          Activa, desactiva o consulta este hilo',
+  '  note "resumen"                  Guarda continuidad sin delegar permisos',
+  '  recall project|owner <texto>    Busca una línea de memoria, incluso fuera del índice inicial',
+  '  lessons <ruta>                 Consulta lecciones aplicables al archivo',
+  '  skills                         Revisa las skills de .agents/skills',
+  '  next                           Identifica el siguiente número de diseño',
+  '  check <tasks.md>               Verifica el plan sin lanzar modelos',
+  '  design <001-tema> <intent.md>  Prepara un diseño revisado',
+  '  prepare <tasks.md>             Prepara el plan completo de implementación',
+  '  execute <id>                   Requiere confirmación en otra terminal',
+  '  pause <id>                     Detiene nuevas llamadas e integraciones',
+  '  resume <id> [--retry-unknown]  Pide aprobación y admite nuevos topes totales con --max-calls y --minutes',
+  '  status [id] [--ack]            Consulta o confirma el aviso en su hilo',
+  '  cleanup <id>                   Retira worktrees limpios ya entregados',
+  '',
+  'Opciones de design y prepare',
+  '  --model <modelo Codex>  --max-calls <30>  --minutes <60>  --notify',
+  'Opciones adicionales de prepare',
+  '  --provider codex|claude  --jobs <2>'
+].join('\n')
+function doctor() {
+  const check = name => {
+    const p = spawnSync(name,['--version'],{stdio:['ignore','pipe','pipe'],encoding:'utf8',timeout:6000})
+    return p.status === 0 ? p.stdout.trim().split('\n')[0] : null
+  }
+  const tools = { git:check('git'),codex:check('codex'),flock:check('flock'),bwrap:check('bwrap') }
+  let isolated = false
+  try {
+    isolated = require('../lib/sandbox').runTest('node --version',{ cwd:host.root,timeoutMs:5000,encoding:'utf8' }).status === 0
+  } catch {}
+  const deferred = !isolated && process.env.CODEX_SANDBOX_NETWORK_DISABLED === '1'
+  const ok = Number(process.versions.node.split('.')[0]) >= 22 && Object.values(tools).every(Boolean) && (isolated || deferred)
+  if (!ok) process.exitCode = 1
+  return { ok, version, core:require('../core/origin.json').version, node:process.version, ...tools,
+    isolated:deferred ? null : isolated, ...(deferred ? {notice:'El sandbox del hilo no permite probar Bubblewrap. Comprueba doctor en la terminal del dueño antes de ejecutar.'} : {}) }
+}
+function skills(repo) {
+  const dir = host.local(repo.worktree,'.agents/skills')
+  if (!fs.existsSync(dir)) return []
+  return fs.readdirSync(dir).sort().filter(name => fs.existsSync(host.local(dir,name+'/SKILL.md'))).map(name => ({
+    name,problems:reviewSkill(path.join(dir,name),{cwd:repo.worktree})
+  }))
+}
+function parse(command,args) {
+  const spec = {}
+  if (['prepare','design'].includes(command)) Object.assign(spec,{
+    model:{type:'string'}, 'max-calls':{type:'string'}, minutes:{type:'string'},notify:{type:'boolean'}
+  })
+  if (command === 'prepare') Object.assign(spec,{provider:{type:'string'}, jobs:{type:'string'}})
+  if (command === 'status') spec.ack = {type:'boolean'}
+  if (command === 'resume') Object.assign(spec,{'retry-unknown':{type:'boolean'},'max-calls':{type:'string'},minutes:{type:'string'}})
+  const {positionals,values} = parseArgs({args,options:spec,allowPositionals:true})
+  const count = ['note','lessons','prepare','check','execute','pause','resume','cleanup'].includes(command) ? 1 : ['design','recall'].includes(command) ? 2 : 0
+  if (command === 'status' ? positionals.length > 1 || (values.ack && !positionals.length) : positionals.length !== count) {
+    throw new Error('Argumentos incorrectos. Consulta help')
+  }
+  const num = key => values[key] === undefined ? undefined : Number(values[key])
+  return { args:positionals,values,limits:{provider:values.provider, model:values.model, jobs:num('jobs'), minutes:num('minutes'),
+    maxCalls:num('max-calls'), notify:values.notify} }
+}
+async function main([command,...argv]) {
+  if (!command || ['--help','help','-h'].includes(command)) return usage
+  if (command === '--version') return version
+  const {args,values,limits} = parse(command,argv)
+  if (command === 'doctor') return doctor()
+  if (process.env.AETHER_CODEX_WORKER) throw new Error('Un trabajador no puede iniciar otro Lead')
+  const repo = host.project(process.cwd(),['start','note','prepare','design'].includes(command))
+  const session = host.thread()
+  const [arg,other] = args
+  const query = name => path.relative(repo.worktree,path.resolve(name))
+  switch (command) {
+    case 'start': return { ...host.activate(repo,session,true), context:host.context(repo,session), runs:list(repo).slice(0,10) }
+    case 'stop': return host.activate(repo,session,false)
+    case 'context': return host.context(repo,session)
+    case 'note': return host.note(repo,session,arg)
+    case 'recall': return require('../lib/knowledge').lookup(repo,session,arg,other)
+    case 'lessons': return require('../lib/knowledge').lookup(repo,session,'lessons',arg)
+    case 'next': return findNextSpec(repo.worktree)
+    case 'skills': return skills(repo)
+    case 'check': return host.plan(repo.worktree,'check',host.local(repo.worktree,query(arg)))
+    case 'design': return prepare(repo,{kind:'design',source:query(other),feature:arg,session,limits})
+    case 'prepare': return prepare(repo,{kind:'swarm',source:query(arg),session,limits})
+    case 'execute': case 'resume': {
+      const result = await execute(repo,arg,{resume:command==='resume',retryUnknown:values['retry-unknown'],maxCalls:limits.maxCalls,minutes:limits.minutes})
+      if (!['complete','approved'].includes(result.status)) process.exitCode = 2
+      return result
+    }
+    case 'status': return arg ? status(repo,arg,values.ack) : list(repo)
+    case 'pause': return pause(repo,arg)
+    case 'cleanup': return require('../lib/cleanup').cleanup(repo,arg)
+    default: throw new Error('Comando desconocido. Consulta help')
+  }
+}
+main(process.argv.slice(2)).then(result=>console.log(typeof result === 'string' ? result : JSON.stringify(result,null,2)))
+  .catch(error => { console.error(JSON.stringify({error:error.message})); process.exitCode = 1 })
