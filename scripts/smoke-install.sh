@@ -60,4 +60,6 @@ chmod +x /lab/stubs/codex
 export PATH=/lab/stubs:$PATH
 timeout 180 node /lab/offline-worker.js
 INSIDE
-espacio-wsl ejecutar --wsl 1 --hdd 0 -- bwrap --unshare-all --die-with-parent --new-session --clearenv --ro-bind /usr /usr --symlink usr/bin /bin --symlink usr/lib /lib --symlink usr/lib64 /lib64 --ro-bind /etc/passwd /etc/passwd --ro-bind /etc/group /etc/group --ro-bind "$(readlink -f "$(command -v node)")" /opt/bin/node --ro-bind "$CODEX_BIN" /opt/bin/codex --proc /proc --dev /dev --bind "$LAB" /lab --bind "$LAB/tmp" /tmp --chdir /lab --setenv PATH /opt/bin:/usr/bin:/bin --setenv HOME /lab/home --setenv TMPDIR /lab/tmp --setenv GIT_CONFIG_GLOBAL /dev/null --setenv LANG C.UTF-8 --setenv CODEX_HOME /lab/home/.codex -- /bin/bash -euo pipefail /lab/inside.sh
+# El montaje de /tmp también se ve bajo /lab. En Codex 0.180.0 anunciar
+# ambas rutas como temporales duplica el destino del sandbox interno (#2).
+espacio-wsl ejecutar --wsl 1 --hdd 0 -- bwrap --unshare-all --die-with-parent --new-session --clearenv --ro-bind /usr /usr --symlink usr/bin /bin --symlink usr/lib /lib --symlink usr/lib64 /lib64 --ro-bind /etc/passwd /etc/passwd --ro-bind /etc/group /etc/group --ro-bind "$(readlink -f "$(command -v node)")" /opt/bin/node --ro-bind "$CODEX_BIN" /opt/bin/codex --proc /proc --dev /dev --bind "$LAB" /lab --bind "$LAB/tmp" /tmp --chdir /lab --setenv PATH /opt/bin:/usr/bin:/bin --setenv HOME /lab/home --setenv TMPDIR /tmp --setenv GIT_CONFIG_GLOBAL /dev/null --setenv LANG C.UTF-8 --setenv CODEX_HOME /lab/home/.codex -- /bin/bash -euo pipefail /lab/inside.sh

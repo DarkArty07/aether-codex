@@ -2,7 +2,7 @@
 
 **0.3.2 · Versión local para Linux y WSL2.** Ejecuta `aeth-codex` en un proyecto Git para abrir Codex con el Lead de Aether. Desde un hilo puedes preparar un diseño revisado, comprobar tareas y encargar una ejecución en ramas aisladas. El coordinador sigue trabajando en su propia terminal mientras el hilo está en reposo. Claude Code es opcional.
 
-El plugin incluye el código que utiliza de Aether 1.1.3. Se probó con Node 22.23.2, Git 2.53, Codex CLI 0.179.0, `flock` y Bubblewrap 0.11.1 con espacios de usuario y `--tmp-overlay`. No requiere paquetes npm ni repositorios hermanos para funcionar. Para usar modelos necesitas una sesión autenticada del CLI elegido.
+El plugin incluye el código que utiliza de Aether 1.1.3. Se probó con Node 22.23.2, Git 2.53, Codex CLI 0.180.0, `flock` y Bubblewrap 0.11.1 con espacios de usuario y `--tmp-overlay`. No requiere paquetes npm ni repositorios hermanos para funcionar. Para usar modelos necesitas una sesión autenticada del CLI elegido.
 
 El [informe de validación con modelos reales](docs/live-validations.md) documenta las pruebas de 0.1.0 y 0.1.1 con Claude Opus 5.6, GPT‑6.2 Sol y GPT‑6 Luna. El lanzador de 0.2.0 se comprobó en la terminal real de Codex con un servidor local simulado.
 
