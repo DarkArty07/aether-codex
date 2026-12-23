@@ -42,7 +42,7 @@ function validate() {
     assert.equal(handler.command,'node "$PLUGIN_ROOT/hooks/codex.js"')
     assert.ok(!handler.async)
   }
-  assert.equal(origin.ref,'caaa67e7dd39812d2bfce0d9ce8bce711951a89f')
+  assert.equal(origin.ref,'e7f657e8531d370b6c2783f273e3dc8655223c59')
   assert.equal(origin.version,'1.1.3')
   const runtime = [
     'LICENSE','NOTICE','.codex-plugin/plugin.json','.mcp.json','examples/tasks.md','hooks/hooks.json','hooks/codex.js',

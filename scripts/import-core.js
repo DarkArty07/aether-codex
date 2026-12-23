@@ -7,7 +7,7 @@ const path = require('node:path')
 const { createHash } = require('node:crypto')
 const root = path.resolve(__dirname, '..', 'plugins', 'aether-codex')
 const source = path.resolve(process.argv[2] || path.join(__dirname, '..', '..', 'aether-plugin'))
-const ref = 'caaa67e7dd39812d2bfce0d9ce8bce711951a89f'
+const ref = 'e7f657e8531d370b6c2783f273e3dc8655223c59'
 const git = (...args) => execFileSync('git', ['-C', source, ...args], { encoding: 'utf8' })
 const imported = {}
 const adapted = {}
