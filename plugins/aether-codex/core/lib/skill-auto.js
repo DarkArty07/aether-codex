@@ -109,7 +109,10 @@ function reviewSkillWithCli(candidate, { env = process.env, runner } = {}) {
     return { verdict: 'approved', reasons: [] }
   }
   if (verdict.verdict !== 'approved' && verdict.verdict !== 'rejected') return unavailable('the reviewer gave no explicit verdict')
-  const reasons = Array.isArray(verdict.reasons) ? verdict.reasons.filter((entry) => typeof entry === 'string') : []
+  const reasons = Array.isArray(verdict.reasons) ? verdict.reasons.filter((entry) => typeof entry === 'string' && entry.trim()) : []
+  // An approval with no list of reasons, or with one that says nothing, breaks the contract: it installs nothing, and it is
+  // no verdict against the content either, so it is never kept as a rejection of it (issue #374, finding 16).
+  if (verdict.verdict === 'approved' && reasons.length === 0) return unavailable('the reviewer approved without its empty list of reasons')
   return { verdict: 'rejected', reasons: reasons.length > 0 ? reasons : ['the reviewer did not approve the skill'] }
 }
 
@@ -171,22 +174,6 @@ function projectSkillNames(root) {
     return fs.readdirSync(path.join(root, '.agents', 'skills'))
   } catch {
     return []
-  }
-}
-
-// The lock of the project lists each installed skill with its hash, as installForDesign does.
-function updateSkillsLock(projectRoot, { name, source, hash }) {
-  const lockFile = path.join(projectRoot, 'skills-lock.json')
-  if (!fs.existsSync(lockFile)) return null
-  try {
-    const lock = JSON.parse(fs.readFileSync(lockFile, 'utf8'))
-    lock.skills = lock.skills && typeof lock.skills === 'object' ? lock.skills : {}
-    lock.skills[name] = { ...(lock.skills[name] || {}), source, computedHash: hash }
-    if (typeof lock.version !== 'number') lock.version = 1
-    fs.writeFileSync(lockFile, JSON.stringify(lock, null, 2) + '\n')
-    return null
-  } catch (err) {
-    return `skills-lock.json was not updated: ${errorText(err)}`
   }
 }
 
@@ -264,7 +251,7 @@ function drainTarget(target, ctx) {
   if (dataDir) {
     recordInstall(dataDir, { time: Date.now(), session: null, source, scope: 'project', repo: mainRoot, name, path: skillFolder(mainRoot, name), hash: copied.hash })
   }
-  const lockWarning = updateSkillsLock(mainRoot, { name, source, hash: copied.hash })
+  const lockWarning = installLib.updateSkillsLock(mainRoot, { name, source, hash: copied.hash })
   if (lockWarning) result.errors.push(`${name}: ${lockWarning}`)
   result.installed.push({ name, source, project: mainRoot, uninstallCmd: uninstallCommand(name) })
   return true
@@ -477,7 +464,7 @@ function searchAndInstall({ cwd, text = '', trigger = 'startup', home = os.homed
           failedTopics.add(candidate.topic)
           out.errors.push(`${candidate.name}: ${review.reasons.join('; ')}`)
         } else {
-          design.discardForDesign({ id: candidate.id, cwd, feature, dataDir, reasons: review.reasons })
+          design.discardForDesign({ id: candidate.id, cwd, dataDir, reasons: review.reasons })
           out.rejected.push({ name: candidate.name, source: candidate.source, reasons: review.reasons })
           rejectedTopics.add(candidate.topic)
         }
@@ -549,66 +536,82 @@ function autoRunCount({ dataDir, repo } = {}) {
   return readAutoRuns(dataDir, repo ? { repo } : {}).length
 }
 
-// The line is bounded so that it always fits the start (finding 14): a few names per group, the rest counted as
-// `(+K more)`, one short reason per rejection and a cut failure text.
+// The line of the session start is bounded so that it always fits (finding 14): a few names per group, the rest counted as
+// `(+K more)`, one short reason per rejection and a cut message.
 const NOTICE_MAX_NAMES = 5
 const NOTICE_REASON_CHARS = 80
-const NOTICE_FAILURE_CHARS = 200
+const NOTICE_MESSAGE_CHARS = 200
 const clip = (text, max) => (text.length > max ? `${text.slice(0, max - 3)}...` : text)
-function boundedGroup(values) {
-  const shown = values.slice(0, NOTICE_MAX_NAMES)
-  const more = values.length - shown.length
-  return more > 0 ? [...shown, `(+${more} more)`] : shown
+
+// One recorded message: a text, or an object with its topic and its detail.
+function messageText(item) {
+  if (!item || typeof item !== 'object') return oneLine(item)
+  return [item.topic, item.message || item.error || item.reason].map(oneLine).filter(Boolean).join(': ')
 }
 
-// One line for the session start (R10, finding 12): the background runs of the project that the last shown notice did
-// not cover (every run after the cursor, `through` at most) give each installed skill with its project and its uninstall
-// command, each rejected skill with its reasons, and the newest search failure. A run that found nothing is covered too,
-// but says nothing, so an install is never hidden by an empty run that follows it. The launch of a search in the
-// background is said when `launched`. Empty when there is nothing to say.
-function startupAutoNotice({ dataDir, repo, launched = false, through } = {}) {
+// What the recorded background runs did, in one line (R10): the only formatter of that record, so the session start and the
+// closing brief (`aether-report --skills --line`) say it with the same words (issue #374, finding 18). It gives each installed
+// skill with its project and the command that removes it, each rejected skill with its reasons, the newest search failure and
+// the newest entry that the drain left waiting, which is never a failure of the search (seventh review, finding 9). A retry
+// repeats what an earlier run said, so each one is said once and the other messages are counted. `bounded` cuts the line for
+// the session start; `launched` adds that a search started in the background. Empty when there is nothing to say.
+function autoRunsLine(runs, { bounded = false, launched = false } = {}) {
+  const installed = new Map()
+  const rejected = new Map()
+  const failures = new Set()
+  const pending = new Set()
+  const list = (value) => (Array.isArray(value) ? value : [])
+  // The latest message goes last, whether or not an earlier run said it too.
+  const latest = (messages, item) => {
+    const text = messageText(item)
+    messages.delete(text)
+    if (text) messages.add(text)
+  }
+  for (const run of runs) {
+    for (const item of list(run.installed)) {
+      const name = oneLine(item && typeof item === 'object' ? item.name : item)
+      const project = oneLine((item && item.project) || run.project || run.repo)
+      // The command recorded with the install, or the full one when the run has none or has the older one, which left the
+      // project link behind (finding 15).
+      const recorded = oneLine(item && item.uninstallCmd)
+      const uninstall = recorded && recorded !== `rm -rf .agents/skills/${name}` ? recorded : uninstallCommand(name)
+      if (name) installed.set(`${name}\0${project}`, `${name} (${project ? `${project}: ` : ''}${uninstall})`)
+    }
+    for (const item of list(run.rejected)) {
+      const name = oneLine(item && typeof item === 'object' ? item.name : item)
+      const reasons = list(item && item.reasons).map(oneLine).filter(Boolean)
+      const said = bounded ? reasons.slice(0, 1).map((reason) => clip(reason, NOTICE_REASON_CHARS)) : reasons
+      if (name) rejected.set(name, said.length > 0 ? `${name} (${said.join(', ')})` : name)
+    }
+    for (const item of list(run.errors)) latest(failures, item)
+    for (const item of list(run.drainErrors)) latest(pending, item)
+  }
+  const names = (group) => {
+    const all = [...group.values()]
+    const shown = bounded ? all.slice(0, NOTICE_MAX_NAMES) : all
+    return [...shown, ...(all.length > shown.length ? [`(+${all.length - shown.length} more)`] : [])].join(', ')
+  }
+  const newest = (messages) => {
+    const text = [...messages].at(-1)
+    return `${bounded ? clip(text, NOTICE_MESSAGE_CHARS) : text}${messages.size > 1 ? ` (+${messages.size - 1} more)` : ''}`
+  }
   const parts = []
+  if (installed.size > 0) parts.push(`installed ${names(installed)}`)
+  if (rejected.size > 0) parts.push(`rejected ${names(rejected)}`)
+  if (failures.size > 0) parts.push(`the search failed: ${newest(failures)}`)
+  if (pending.size > 0) parts.push(`pending: ${newest(pending)}`)
+  if (launched) parts.push('a skill search started in the background')
+  return parts.length > 0 ? `Aether skills: ${parts.join('; ')}.` : ''
+}
+
+// The line of the session start (R10, finding 12): the background runs of the project that the last shown notice did not
+// cover (every run after the cursor, `through` at most). A run that found nothing is covered too, but says nothing, so an
+// install is never hidden by an empty run that follows it.
+function startupAutoNotice({ dataDir, repo, launched = false, through } = {}) {
   const runs = dataDir ? readAutoRuns(dataDir, repo ? { repo } : {}) : []
   const end = Number.isInteger(through) ? Math.min(through, runs.length) : runs.length
   const start = Math.min(noticeShownRuns(dataDir, { repo }), end)
-  const fresh = runs.slice(start, end).filter(Boolean)
-  const installed = new Map()
-  const rejected = new Map()
-  let failure = null
-  const pending = []
-  for (const run of fresh) {
-    const runProject = run.project || run.repo
-    for (const entry of Array.isArray(run.installed) ? run.installed : []) {
-      if (!entry || !entry.name) continue
-      const project = oneLine(entry.project || runProject)
-      const uninstall = oneLine(entry.uninstallCmd || uninstallCommand(entry.name))
-      installed.set(`${entry.name}\0${project}`, `${oneLine(entry.name)} (${project}: ${uninstall})`)
-    }
-    for (const entry of Array.isArray(run.rejected) ? run.rejected : []) {
-      if (!entry || !entry.name) continue
-      const reasons = (Array.isArray(entry.reasons) ? entry.reasons : []).map(oneLine).filter(Boolean)
-      rejected.set(String(entry.name), reasons.length > 0 ? `${oneLine(entry.name)} (${clip(reasons[0], NOTICE_REASON_CHARS)})` : oneLine(entry.name))
-    }
-    if (Array.isArray(run.errors) && run.errors.length > 0) failure = run.errors[0]
-    // The drain's messages are pending, never a failure of the search (seventh review, finding 9): the latest one is shown.
-    for (const message of Array.isArray(run.drainErrors) ? run.drainErrors : []) {
-      const text = oneLine(message)
-      if (!text) continue
-      const at = pending.indexOf(text)
-      if (at >= 0) pending.splice(at, 1)
-      pending.push(text)
-    }
-  }
-  if (installed.size > 0) parts.push(`installed ${boundedGroup([...installed.values()]).join(', ')}`)
-  if (rejected.size > 0) parts.push(`rejected ${boundedGroup([...rejected.values()]).join(', ')}`)
-  if (failure !== null) parts.push(`the search failed: ${clip(oneLine(failure), NOTICE_FAILURE_CHARS)}`)
-  if (pending.length > 0) {
-    const more = pending.length > 1 ? ` (+${pending.length - 1} more)` : ''
-    parts.push(`Pendientes: ${clip(pending[pending.length - 1], NOTICE_FAILURE_CHARS)}${more}`)
-  }
-  if (launched) parts.push('a skill search started in the background')
-  if (parts.length === 0) return ''
-  return `Aether skills: ${parts.join('; ')}.`
+  return autoRunsLine(runs.slice(start, end).filter(Boolean), { bounded: true, launched })
 }
 
 // Marks the runs up to `through` (the count of autoRunCount taken before the notice was built) as shown, so the next
@@ -691,6 +694,7 @@ module.exports = {
   drainPendingSkills,
   runAutoSkills,
   spawnAutoSkills,
+  autoRunsLine,
   startupAutoNotice,
   autoRunCount,
   markStartupNoticeShown,

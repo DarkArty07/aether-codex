@@ -211,12 +211,15 @@ function ladderCommand(cwd, runId, taskId, opts = {}) {
   run.writeJson(stateFile, updatedRecord)
   if (opts.verdict === 'fix' && Array.isArray(body.findings) && body.findings.length > 0) {
     for (const f of body.findings) {
-      if (typeof f === 'string') {
-        const m = /^([^:\s]+)(?::\d+(?::\d+)?)?:\s*(.+)$/.exec(f.trim())
-        capturePending(mainRoot, { scope: m ? [m[1]] : ['*'], rule: m ? m[2] : f.trim(), cause: 'swarm-fix', evidence: [`run:${runId}`, `task:${taskId}`] }, { gitCommonDir })
-      } else if (f && typeof f.what === 'string' && f.what.trim()) {
-        capturePending(mainRoot, { scope: typeof f.file === 'string' && f.file ? [f.file] : ['*'], rule: f.what, cause: 'swarm-fix', evidence: [`run:${runId}`, `task:${taskId}`] }, { gitCommonDir })
-      }
+      const m = typeof f === 'string' && /^([^:\s]+)(?::(\d+)(?::\d+)?)?:\s*(.+)$/.exec(f.trim())
+      const file = typeof f === 'string' ? m?.[1] : f?.file
+      const line = typeof f === 'string' ? Number(m?.[2]) : f?.line
+      const rule = typeof f === 'string' ? m?.[3] ?? f.trim() : f?.what
+      if (typeof rule !== 'string' || !rule.trim()) continue
+      const hasFile = typeof file === 'string' && file.length > 0
+      const evidence = ['run:' + runId, 'task:' + taskId]
+      if (hasFile && Number.isSafeInteger(line) && line > 0) evidence.push('source:' + file + ':' + line)
+      capturePending(mainRoot, { scope: hasFile ? [file] : ['*'], rule, cause: 'swarm-fix', evidence }, { gitCommonDir })
     }
   }
 

@@ -15,7 +15,23 @@ const { isObject, isText, parseJson, readTextOrEmpty, writeAtomic, withLock } = 
 const { git, repoPaths } = require('./git.js')
 const { matchesAny, normalizePattern, patternsOverlap } = require('./globs.js')
 const { currentHarness, ensureExcluded } = require('./run.js')
-const { appendArchive, appendCaseEvent, caseState, causeKey, groupCases, normalizeRule, parseIssue, readArchive, readCaseEvents } = require('./lessons-cases.js')
+const {
+  aliasesOf,
+  appendArchive,
+  appendCaseEvent,
+  caseState,
+  causeKey,
+  eventsOfCase,
+  groupCases,
+  groupWithMeta,
+  isNewer,
+  jobOf,
+  linkedRules,
+  normalizeRule,
+  parseIssue,
+  readArchive,
+  readCaseEvents,
+} = require('./lessons-cases.js')
 const delivery = require('./lessons-delivery.js')
 
 const LESSONS_FILE = path.join('.agents', 'lessons.jsonl')
@@ -40,7 +56,13 @@ const USAGE =
 // Pending functions take the main checkout, whose .aether/ holds the pending list shared by every worktree.
 const lessonsPath = (mainRoot) => path.join(mainRoot, LESSONS_FILE)
 const pendingPath = (mainRoot) => path.join(mainRoot, PENDING_FILE)
-const withLedger = (ledgerRoot, fn) => withLock(lessonsPath(ledgerRoot), fn)
+// A reader may skip a damaged line. A writer must preserve the entire
+// ledger and stop before even the first archive event if a row is unreadable.
+const withLedger = (ledgerRoot, fn) => withLock(lessonsPath(ledgerRoot), () => {
+  readEntries(lessonsPath(ledgerRoot), isLessonEntry, { strict: true })
+  return fn()
+})
+const isLessonEntry = (r) => isObject(r) && isText(r.id) && isText(r.rule)
 const isPendingEntry = (r) => isObject(r) && isText(r.rule)
 
 function normalizeScope(scope) {
@@ -57,25 +79,29 @@ function lessonId(scope, rule) {
   return `les-${crypto.createHash('sha1').update(key).digest('hex').slice(0, 8)}`
 }
 
-function readEntries(file, check) {
+function readEntries(file, check, { strict = false } = {}) {
   const text = readTextOrEmpty(file)
   if (!text) return []
   const items = []
-  for (const line of text.split('\n')) {
+  for (const [index, line] of text.split('\n').entries()) {
     const trimmed = line.trim()
     if (!trimmed) continue
     try {
       const parsed = parseJson(trimmed, file)
-      if (check(parsed)) items.push(parsed)
+      if (check(parsed)) {
+        items.push(parsed)
+        continue
+      }
     } catch {
-      // Ignore malformed JSONL lines instead of halting reads.
+      // Ordinary reads continue to show every other usable line.
     }
+    if (strict) throw new Error('Repair lessons.jsonl at line ' + (index + 1) + ' before saving lessons')
   }
   return items
 }
 
 function readLessons(mainRoot) {
-  return readEntries(lessonsPath(mainRoot), (r) => isObject(r) && isText(r.id) && isText(r.rule))
+  return readEntries(lessonsPath(mainRoot), isLessonEntry)
 }
 
 function readPending(mainRoot) {
@@ -88,36 +114,67 @@ function pendingId(entry) {
   return `pen-${crypto.createHash('sha1').update(key).digest('hex').slice(0, 8)}`
 }
 
+const isIssue = (issue) => Number.isInteger(issue) && issue > 0
+
 // The findings of pending lines, one per id, in file order: two lines with the same id are one finding (spec 061 R1). A finding
-// carries the issue of its line when the line names one (spec 066 R7); `pending` does not print it.
+// carries the issue of its line when the line names one (spec 066 R7), and the worktrees its capture recorded; `pending`
+// prints neither. Lines of one id that differ (captures of one millisecond before #392) keep all their evidence and jobs.
 function findingsOf(entries) {
   const seen = new Map()
+  const jobs = new Map()
   for (const entry of entries) {
     const id = pendingId(entry)
-    if (seen.has(id)) continue
-    const finding = {
-      id,
-      scope: normalizeScope(entry.scope),
-      rule: entry.rule,
-      cause: entry.cause ?? null,
-      evidence: Array.isArray(entry.evidence) ? entry.evidence : [],
-      harness: entry.harness ?? null,
-      at: entry.at ?? null,
+    const evidence = Array.isArray(entry.evidence) ? entry.evidence : []
+    let finding = seen.get(id)
+    if (!finding) {
+      finding = {
+        id,
+        scope: normalizeScope(entry.scope),
+        rule: entry.rule,
+        cause: entry.cause ?? null,
+        evidence,
+        harness: entry.harness ?? null,
+        at: entry.at ?? null,
+      }
+      seen.set(id, finding)
+      jobs.set(id, new Set())
+    } else {
+      finding.evidence = [...new Set([...finding.evidence, ...evidence])]
     }
-    if (Number.isInteger(entry.issue) && entry.issue > 0) finding.issue = entry.issue
-    seen.set(id, finding)
+    if (isIssue(entry.issue)) finding.issue = entry.issue
+    if (Array.isArray(entry.roots)) finding.roots = [...new Set([...(finding.roots ?? []), ...entry.roots.filter(isText)])]
+    const job = jobOf(evidence)
+    if (job !== null) jobs.get(id).add(job)
   }
+  for (const [id, found] of jobs) if (found.size > 1) seen.get(id).jobs = [...found]
   return [...seen.values()]
 }
 
 const pendingFindings = (mainRoot) => findingsOf(readPending(mainRoot))
 
+// One line per entry; the caller holds the list's lock.
+function appendLines(file, entries) {
+  fs.mkdirSync(path.dirname(file), { recursive: true })
+  for (const entry of entries) fs.appendFileSync(file, JSON.stringify(entry) + '\n')
+}
+
 function appendPending(mainRoot, entries) {
   if (entries.length === 0) return
   const file = pendingPath(mainRoot)
+  withLock(file, () => appendLines(file, entries))
+}
+
+// A new capture that would share the id of a different one (same rule, scope and millisecond, other evidence or issue)
+// moves on a millisecond, so the job and the issue of neither are lost. An identical capture stays one finding.
+function appendCaptured(mainRoot, entry) {
+  const file = pendingPath(mainRoot)
   withLock(file, () => {
-    fs.mkdirSync(path.dirname(file), { recursive: true })
-    for (const entry of entries) fs.appendFileSync(file, JSON.stringify(entry) + '\n')
+    const lines = readEntries(file, isPendingEntry)
+    let line = entry
+    while (lines.some((other) => pendingId(other) === pendingId(line) && !isDeepStrictEqual(other, line))) {
+      line = { ...line, at: new Date(Date.parse(line.at) + 1).toISOString() }
+    }
+    appendLines(file, [line])
   })
 }
 
@@ -156,6 +213,20 @@ function cleanEvidence(evidence) {
 // The distinct known jobs of a list (spec 066 R11, R12): a job is text; an empty or missing one counts for nothing.
 const distinctJobs = (jobs) => [...new Set((Array.isArray(jobs) ? jobs : []).filter(isText).map((job) => job.trim()).filter(Boolean))]
 
+// The jobs of a row by cause (#392): '' holds the jobs not recorded for a split case, and each split case keeps its own, so two
+// causes that share their words never add up to a proposal. `jobs` stays the union of them all.
+function jobsByCause(row) {
+  const groups = {}
+  for (const [cause, jobs] of Object.entries(isObject(row.jobGroups) ? row.jobGroups : {})) groups[cause] = distinctJobs(jobs)
+  const grouped = new Set(Object.values(groups).flat())
+  const loose = distinctJobs(row.jobs).filter((job) => !grouped.has(job))
+  if (loose.length > 0) groups[''] = [...new Set([...(groups[''] ?? []), ...loose])]
+  return groups
+}
+
+// The independent jobs that met one cause of the row.
+const jobCount = (row) => Math.max(0, ...Object.values(jobsByCause(row)).map((jobs) => jobs.length))
+
 // A job is `run:<id>` or `task:<id>@<session>` (spec 066 R4, R5). The CLI refuses any other value (spec 066 R10).
 const JOB_SHAPE = /^(run:\S+|task:\S+@\S+)$/
 function parseJob(job) {
@@ -166,8 +237,9 @@ function parseJob(job) {
 
 // Adds a rule to rows, or counts a hit on the rule it matches (spec 058). The caller writes rows; a batch writes once.
 // `jobs` (spec 066 R10 to R12) names the jobs that met the rule: with it the row stores the distinct jobs and its hits grow by one
-// per job it did not have yet; without it hits grow by one per call and the row keeps the jobs it had. The caller writes rows.
-function upsertLesson(rows, { rule, scope = ['*'], cause = 'manual', evidence = [], id = null, harness = currentHarness(), jobs = null, now = Date.now() } = {}) {
+// per job it did not have yet; without it hits grow by one per call and the row keeps the jobs it had. `group` is the split case
+// those jobs belong to, or '' (#392). The caller writes rows.
+function upsertLesson(rows, { rule, scope = ['*'], cause = 'manual', evidence = [], id = null, harness = currentHarness(), jobs = null, group = '', now = Date.now() } = {}) {
   if (!isText(rule) || !rule.trim()) throw new Error('record requires a non-empty --rule')
   const normScope = normalizeScope(scope)
   const cleanRule = rule.trim()
@@ -197,6 +269,10 @@ function upsertLesson(rows, { rule, scope = ['*'], cause = 'manual', evidence = 
       ...(existing.status === 'retired' ? { status: 'active', retiredReason: null } : {}),
       ...(jobList ? { jobs: [...known, ...fresh] } : {}),
     }
+    if (jobList && (group || isObject(existing.jobGroups))) {
+      const groups = jobsByCause(existing)
+      updated.jobGroups = { ...groups, [group]: [...new Set([...(groups[group] ?? []), ...jobList])] }
+    }
     rows[idx] = updated
     return { lesson: updated, created: false }
   }
@@ -216,6 +292,7 @@ function upsertLesson(rows, { rule, scope = ['*'], cause = 'manual', evidence = 
     promotedTo: null,
     retiredReason: null,
     ...(jobList ? { jobs: jobList } : {}),
+    ...(jobList && group ? { jobGroups: { [group]: jobList } } : {}),
   }
   rows.push(lesson)
   return { lesson, created: true }
@@ -245,8 +322,14 @@ function capturePending(mainRoot, { rule, scope = ['*'], cause = 'captured', evi
       harness: isText(harness) && harness.trim() ? harness.trim() : currentHarness(),
       at: new Date(now).toISOString(),
     }
-    if (Number.isInteger(issue) && issue > 0) entry.issue = issue
-    appendPending(mainRoot, [entry])
+    if (isIssue(issue)) entry.issue = issue
+    // The worktrees the line names are recorded, so its cause keeps the same key once they are removed (#392).
+    const texts = [entry.rule, ...entry.scope]
+    if (texts.some((text) => text.includes('/'))) {
+      const named = worktreeRoots(mainRoot).filter((root) => texts.some((text) => text.includes(root)))
+      if (named.length > 0) entry.roots = named
+    }
+    appendCaptured(mainRoot, entry)
     return true
   } catch {
     return false
@@ -269,8 +352,6 @@ function worktreeRoots(mainRoot) {
 
 // The cases of the given findings, grouped with the case events of the main checkout (spec 066 R1 to R5).
 const groupFindings = (findings, mainRoot, roots) => groupCases(findings, readCaseEvents(mainRoot), { roots })
-
-const caseKeysOf = (members, roots) => [...new Set(members.map((finding) => causeKey(finding, { roots })))]
 
 // Resolves the named ids and refuses an incompatible selection (spec 066 R23). A case id names every finding of its case, a
 // pen- id names its finding. --keep takes whole cases; --drop takes findings. A case that --keep takes and a finding of
@@ -298,30 +379,56 @@ function planSelection(cases, { keep = [], drop = [] } = {}) {
   return { keepCases, dropFindings }
 }
 
+// The lesson a case already has, when this ledger holds it; another worktree's id is never given to new wording. A link of the
+// released versions is not given to a cause their fingerprint mixed with another, unless the lesson states that cause (#392).
+function linkedRule(events, caseId, info, rows, roots) {
+  const held = (id) => rows.some((row) => row.id === id)
+  const current = caseState(eventsOfCase(events, caseId, { aliases: info.aliases }), caseId).rule
+  if (current && held(current)) return current
+  const released = caseState(eventsOfCase(events, caseId, info), caseId).rule
+  if (!released || !held(released)) return null
+  if (!info.mixable) return released
+  return rows.some((row) => row.id === released && info.keys.includes(causeKey(row, { roots }))) ? released : null
+}
+
 // Records the kept cases in one write of the ledger (spec 066 R23): each rule is the oldest mention, whole, with the evidence
 // of every mention. Returns one result per case, in the order given.
-function recordCases(ledgerRoot, cases, now, events) {
+function recordCases(ledgerRoot, cases, now, { events, meta, roots }) {
   return withLedger(ledgerRoot, () => {
     const rows = readLessons(ledgerRoot)
     const results = cases.map((c) => {
       const oldest = c.mentions[0]
       const at = Date.parse(oldest.at)
-      // The case's linked lesson is credited only when this ledger holds it; another worktree's id is never given to new wording.
-      const linked = caseState(events, c.id).rule
+      const info = meta.get(c.id)
       return upsertLesson(rows, {
-        id: linked && rows.some((row) => row.id === linked) ? linked : null,
+        id: linkedRule(events, c.id, info, rows, roots),
         rule: oldest.rule,
         scope: c.scope,
         cause: c.cause,
         evidence: c.mentions.flatMap((mention) => (Array.isArray(mention.evidence) ? mention.evidence : [])),
         harness: oldest.harness,
         jobs: c.jobs,
+        group: info.splitOnly ? c.id : '',
         now: Number.isFinite(at) ? at : now,
       })
     })
     if (results.length > 0) writeLessons(ledgerRoot, rows)
     return results
   })
+}
+
+// spec 066 R7: the latest issue wins and the earlier ones stay in the case file: every issue a leaving mention names gets its
+// link, dated as its mention, unless a link at or after that instant already records it.
+function linkIssues(mainRoot, events, caseId, info, mentions) {
+  const known = eventsOfCase(events, caseId, info).filter((event) => event.event === 'link')
+  const named = mentions.filter((mention) => isIssue(mention.issue)).sort((a, b) => String(a.at ?? '').localeCompare(String(b.at ?? '')))
+  for (const mention of named) {
+    const at = typeof mention.at === 'string' ? mention.at : new Date(0).toISOString()
+    if (known.some((event) => event.issue === mention.issue && Date.parse(event.at) >= Date.parse(at))) continue
+    const link = { event: 'link', case: caseId, issue: mention.issue, at }
+    appendCaseEvent(mainRoot, link)
+    known.push(link)
+  }
 }
 
 const emptyIngest = (ledgerRoot) => ({
@@ -371,7 +478,8 @@ function ingestPending(mainRoot, { from = null, now = Date.now(), ledgerRoot = m
     if (typeof afterRename === 'function') afterRename()
     const findings = findingsOf(lines)
     const byId = new Map(findings.map((finding) => [finding.id, finding]))
-    const cases = groupFindings(findings, mainRoot, roots)
+    const events = readCaseEvents(mainRoot)
+    const { cases, meta } = groupWithMeta(findings, events, { roots })
     const plan = planSelection(cases, { keep, drop })
     const linesById = new Map()
     for (const entry of lines) {
@@ -385,24 +493,18 @@ function ingestPending(mainRoot, { from = null, now = Date.now(), ledgerRoot = m
     const keptIds = keptCases.flatMap((c) => c.findings)
     const leaving = new Set([...keptIds, ...droppedIds])
 
-    const events = readCaseEvents(mainRoot)
-    const results = recordCases(ledgerRoot, keptCases, now, events)
+    const results = recordCases(ledgerRoot, keptCases, now, { events, meta, roots })
     for (const id of keptIds) appendArchive(mainRoot, { event: 'archive', kind: 'finding', id, reason: 'kept', before: linesById.get(id) })
     for (const id of droppedIds) appendArchive(mainRoot, { event: 'archive', kind: 'finding', id, reason: 'dropped', before: linesById.get(id) })
 
+    for (const c of cases) linkIssues(mainRoot, events, c.id, meta.get(c.id), c.findings.filter((id) => leaving.has(id)).map((id) => byId.get(id)))
     keptCases.forEach((c, i) => {
-      const members = c.findings.map((id) => byId.get(id))
-      // A case keeps the issue its mentions name, unless a link already gave one (spec 066 R7).
-      const fromMentions = caseState([], c.id, members).issue
-      if (caseState(events, c.id, []).issue === null && fromMentions !== null) {
-        appendCaseEvent(mainRoot, { event: 'link', case: c.id, issue: fromMentions })
-      }
-      appendCaseEvent(mainRoot, { event: 'kept', case: c.id, keys: caseKeysOf(members, roots), lesson: results[i].lesson.id })
+      appendCaseEvent(mainRoot, { event: 'kept', case: c.id, keys: meta.get(c.id).keys, lesson: results[i].lesson.id })
     })
     for (const c of cases) {
       if (plan.keepCases.has(c.id) || c.findings.length === 0) continue
       if (!c.findings.every((id) => plan.dropFindings.has(id))) continue
-      appendCaseEvent(mainRoot, { event: 'dropped', case: c.id, keys: caseKeysOf(c.findings.map((id) => byId.get(id)), roots) })
+      appendCaseEvent(mainRoot, { event: 'dropped', case: c.id, keys: meta.get(c.id).keys })
     }
 
     const stays = lines.filter((entry) => !leaving.has(pendingId(entry)))
@@ -484,17 +586,17 @@ function matchLessons(mainRoot, options = {}) {
   return matchLessonsDetailed(mainRoot, options).selected
 }
 
-// spec 066 R10 to R12: a proposal counts the distinct known jobs of an active row, never its hits, so a skill needs two jobs and an
-// agents rule three. A row with hits but fewer known jobs than a skill needs is unidentified: listed apart, with no destination.
+// spec 066 R10 to R12: a proposal counts the distinct known jobs of one cause of an active row, never its hits, so a skill needs
+// two jobs and an agents rule three. A row with no known job, or with hits but fewer known jobs than a skill needs, is
+// unidentified: listed apart, with no destination.
 function candidates(mainRoot, { skillHits = SKILL_PROMOTE_HITS, agentsHits = AGENTS_PROMOTE_HITS } = {}) {
   const active = readLessons(mainRoot).filter((l) => l.status === 'active')
-  const jobCount = (l) => distinctJobs(l.jobs).length
   const proposed = active
     .filter((l) => jobCount(l) >= skillHits)
     .map((l) => ({ ...l, recommendedTarget: jobCount(l) >= agentsHits ? 'agents' : 'skill' }))
     .sort((a, b) => jobCount(b) - jobCount(a) || a.id.localeCompare(b.id))
   const unidentified = active
-    .filter((l) => (l.hits || 1) >= skillHits && jobCount(l) < skillHits)
+    .filter((l) => jobCount(l) === 0 || ((l.hits || 1) >= skillHits && jobCount(l) < skillHits))
     .sort((a, b) => (b.hits || 1) - (a.hits || 1) || a.id.localeCompare(b.id))
   return { candidates: proposed, unidentified }
 }
@@ -525,8 +627,17 @@ function promoteLesson(mainRoot, { id, to, target, now = Date.now() } = {}) {
 const archiveLessonRow = (archiveRoot, before, reason, ledgerRoot) =>
   appendArchive(archiveRoot, { event: 'archive', kind: 'lesson', id: before.id, reason, before, ledger: fs.realpathSync(ledgerRoot) })
 
-// `archiveRoot` is the main checkout, where the archive lives whatever worktree holds the ledger (spec 066 R17).
-function retireLesson(mainRoot, { id, reason = 'manual', now = Date.now(), archiveRoot = mainRoot } = {}) {
+// The archive lives in the main checkout whatever worktree holds the ledger (spec 066 R17); outside a repository, in the root.
+function mainCheckoutOf(root) {
+  try {
+    return repoPaths(root).mainRoot
+  } catch {
+    return root
+  }
+}
+
+// `archiveRoot` is the main checkout of the ledger's root unless the caller names another.
+function retireLesson(mainRoot, { id, reason = 'manual', now = Date.now(), archiveRoot = mainCheckoutOf(mainRoot) } = {}) {
   return withLedger(mainRoot, () => {
     if (!isText(id) || !id.trim()) throw new Error('retire requires --id <id>')
     const rows = readLessons(mainRoot)
@@ -554,7 +665,7 @@ function scopeExistsInRepo(mainRoot, repoFiles, scope) {
   })
 }
 
-function pruneLessons(mainRoot, { days = DEFAULT_STALE_DAYS, dryRun = false, now = Date.now(), archiveRoot = mainRoot } = {}) {
+function pruneLessons(mainRoot, { days = DEFAULT_STALE_DAYS, dryRun = false, now = Date.now(), archiveRoot = mainCheckoutOf(mainRoot) } = {}) {
   return withLedger(mainRoot, () => {
     const rows = readLessons(mainRoot)
     const ls = git(['ls-files'], mainRoot, { allowFail: true })
@@ -597,7 +708,8 @@ function archiveEntryOf(entries, ledger) {
 // Gives back what an archive entry holds (spec 066 R17). A finding returns its original pending lines to the list, unless its id is
 // already there; a lesson returns its previous row to the ledger, in the place of the row now there or added when absent. The entry
 // restored is the one of this working copy (spec 068 R8), and the restore is itself appended to the archive. A row it replaces is
-// archived first as `restored-over`, so the replaced version stays recoverable.
+// archived first as `restored-over`, so the replaced version stays recoverable. A restore that changes nothing records nothing
+// and answers `unchanged: true`.
 function restoreArchived(mainRoot, ledgerRoot, id) {
   const ledger = fs.realpathSync(ledgerRoot)
   const entries = readArchive(mainRoot).filter((r) => r.event === 'archive' && r.id === id)
@@ -606,26 +718,33 @@ function restoreArchived(mainRoot, ledgerRoot, id) {
   if (entry.kind === 'finding') {
     const lines = (Array.isArray(entry.before) ? entry.before : [entry.before]).filter(isPendingEntry)
     if (lines.length === 0) throw new Error(`archive entry for ${id} holds no pending line`)
-    if (!pendingFindings(mainRoot).some((finding) => finding.id === id)) appendPending(mainRoot, lines)
-    appendArchive(mainRoot, { event: 'restore', id })
-    return { restored: { id, kind: 'finding' } }
+    const list = pendingPath(mainRoot)
+    const added = withLock(list, () => {
+      if (findingsOf(readEntries(list, isPendingEntry)).some((finding) => finding.id === id)) return false
+      appendLines(list, lines)
+      return true
+    })
+    if (added) appendArchive(mainRoot, { event: 'restore', id })
+    return { restored: { id, kind: 'finding' }, ...(added ? {} : { unchanged: true }) }
   }
   if (entry.kind === 'lesson') {
     const before = entry.before
     if (!isObject(before) || before.id !== id) throw new Error(`archive entry for ${id} holds no lesson row`)
-    withLedger(ledgerRoot, () => {
+    const changed = withLedger(ledgerRoot, () => {
       const rows = readLessons(ledgerRoot)
       const idx = rows.findIndex((r) => r.id === id)
       if (idx >= 0) {
-        if (!isDeepStrictEqual(rows[idx], before)) archiveLessonRow(mainRoot, rows[idx], 'restored-over', ledgerRoot)
+        if (isDeepStrictEqual(rows[idx], before)) return false
+        archiveLessonRow(mainRoot, rows[idx], 'restored-over', ledgerRoot)
         rows[idx] = before
       } else {
         rows.push(before)
       }
       writeLessons(ledgerRoot, rows)
+      return true
     })
-    appendArchive(mainRoot, { event: 'restore', id })
-    return { restored: { id, kind: 'lesson' } }
+    if (changed) appendArchive(mainRoot, { event: 'restore', id })
+    return { restored: { id, kind: 'lesson' }, ...(changed ? {} : { unchanged: true }) }
   }
   throw new Error(`archive entry for ${id} has an unknown kind: ${entry.kind}`)
 }
@@ -687,25 +806,60 @@ function parsePositiveCount(raw, flag) {
   return n
 }
 
-// The case of an id when the pending list or the case file knows it (spec 066 R7 to R9): its findings still pending, its keys
-// (from its findings, or from the keys its kept and dropped events recorded) and its state. Null for an unknown id.
+const stringList = (list) => (Array.isArray(list) ? list.filter((key) => typeof key === 'string') : [])
+
+// The keys of a case's events: the newer ones, and apart the released ones, which may name a mix of causes (#392).
+function keysOfEvents(events) {
+  const keys = new Set()
+  const released = new Set()
+  for (const event of events) {
+    for (const key of stringList(event.keys)) (isNewer(event) ? keys : released).add(key)
+    for (const key of stringList(event.releasedKeys)) released.add(key)
+  }
+  return { keys: [...keys], released: [...released] }
+}
+
+// The case of an id when the pending list or the case file knows it (spec 066 R7 to R9): its current id, its findings still
+// pending, its keys (from them and from its events), the released keys of a settled case, the keys a merge of it names, and
+// its state. An id that a merge or the newer fingerprint replaced names the case that took it over (#392). Null if unknown.
 function lookupCase(mainRoot, id) {
   const roots = worktreeRoots(mainRoot)
   const findings = pendingFindings(mainRoot)
   const events = readCaseEvents(mainRoot)
-  const current = groupCases(findings, events, { roots }).find((c) => c.id === id) || null
-  if (current === null && !events.some((event) => event.case === id)) return null
-  const byId = new Map(findings.map((finding) => [finding.id, finding]))
-  const members = current ? current.findings.map((fid) => byId.get(fid)) : []
-  const keys = new Set(caseKeysOf(members, roots))
-  for (const event of events) {
-    if (event.case !== id || !Array.isArray(event.keys)) continue
-    for (const key of event.keys) if (typeof key === 'string') keys.add(key)
+  const { cases, meta } = groupWithMeta(findings, events, { roots })
+  let current = cases.find((c) => c.id === id) || null
+  if (current === null) {
+    const held = events.filter((event) => event.case === id)
+    const named = cases.filter((c) => {
+      const { aliases, released, since } = meta.get(c.id)
+      if (aliases.has(id)) return true
+      // A released id names the case that holds its findings: a cause mixed with it later does not take its history over.
+      return released.has(id) && (held.length === 0 || eventsOfCase(held, c.id, { released: new Set([id]), since }).length > 0)
+    })
+    if (named.length > 1) throw new Error(`case id ${id} now names several cases: ${named.map((c) => c.id).join(', ')}`)
+    current = named[0] ?? null
   }
+  if (current === null) {
+    const own = eventsOfCase(events, id, { aliases: aliasesOf(events, id) })
+    if (own.length === 0) return null
+    const { keys, released } = keysOfEvents(own)
+    // Only its released keys identify a case settled before the newer fingerprint.
+    return { id, splitOnly: false, keys, releasedKeys: released, mergeKeys: [...new Set([...keys, ...released])], state: caseState(own, id), findings: [] }
+  }
+  const info = meta.get(current.id)
+  const byId = new Map(findings.map((finding) => [finding.id, finding]))
+  const own = eventsOfCase(events, current.id, info)
+  // Its pending findings give the newer keys of the case, so the released ones are not carried forward.
+  const keys = [...new Set([...info.keys, ...keysOfEvents(own).keys])]
   return {
-    keys: [...keys],
-    state: caseState(events, id, members),
-    findings: current ? current.findings : [],
+    id: current.id,
+    splitOnly: info.splitOnly,
+    keys,
+    releasedKeys: [],
+    // A split finding is named by itself, so a merge of its case leaves the cause it came from alone.
+    mergeKeys: info.splitOnly ? current.findings.map((fid) => `split:${fid}`) : keys,
+    state: caseState(own, current.id, current.findings.map((fid) => byId.get(fid))),
+    findings: current.findings,
   }
 }
 
@@ -746,7 +900,7 @@ function caseCommand(mainRoot, rest) {
       if (found === null) throw unknownCase(id)
       return found
     })
-    appendCaseEvent(mainRoot, { event: 'merge', keys: [...new Set(looked.flatMap((found) => found.keys))] })
+    appendCaseEvent(mainRoot, { event: 'merge', keys: [...new Set(looked.flatMap((found) => found.mergeKeys))], cases: looked.map((found) => found.id) })
     return { merged: positional }
   }
   if (verb === 'split') {
@@ -766,17 +920,19 @@ function caseCommand(mainRoot, rest) {
     } catch {
       throw new Error(USAGE)
     }
-    if (lookupCase(mainRoot, id) === null) throw unknownCase(id)
-    appendCaseEvent(mainRoot, { event: 'link', case: id, issue })
-    return { linked: { case: id, issue } }
+    const found = lookupCase(mainRoot, id)
+    if (found === null) throw unknownCase(id)
+    appendCaseEvent(mainRoot, { event: 'link', case: found.id, issue })
+    return { linked: { case: found.id, issue } }
   }
   if (verb === 'close') {
     const id = caseIdArg()
     const as = single.get('--as') ?? 'corrected'
     if (!['corrected', 'dismissed'].includes(as)) throw new Error(USAGE)
-    if (lookupCase(mainRoot, id) === null) throw unknownCase(id)
-    appendCaseEvent(mainRoot, { event: 'close', case: id, as })
-    return { closed: { case: id, as } }
+    const found = lookupCase(mainRoot, id)
+    if (found === null) throw unknownCase(id)
+    appendCaseEvent(mainRoot, { event: 'close', case: found.id, as })
+    return { closed: { case: found.id, as } }
   }
   if (verb === 'show') {
     const id = caseIdArg()
@@ -788,18 +944,16 @@ function caseCommand(mainRoot, rest) {
   throw new Error(USAGE)
 }
 
-// spec 066 R5: records a rule for a case and appends a rule event to the case file. The event names the keys of the case's mentions
-// still pending, or, when none remain, the cause of the rule recorded. An unknown case writes nothing.
+// spec 066 R5: records a rule for a case and appends a rule event to the case file. The event names the keys of the case, and
+// once none of its mentions is pending also the cause of the rule recorded. An unknown case writes nothing.
 function recordRuleForCase(mainRoot, ledgerRoot, caseId, options) {
   const found = lookupCase(mainRoot, caseId)
   if (found === null) throw new Error(`unknown case id: ${caseId}`)
-  const result = recordLesson(ledgerRoot, options)
-  const roots = worktreeRoots(mainRoot)
-  const mentions = pendingFindings(mainRoot).filter((finding) => found.findings.includes(finding.id))
-  const keys = caseKeysOf(mentions, roots)
+  const result = recordLesson(ledgerRoot, { ...options, group: found.splitOnly ? found.id : '' })
   const { scope, rule } = result.lesson
-  const ruleKeys = keys.length > 0 ? keys : [causeKey({ scope, rule }, { roots })]
-  appendCaseEvent(mainRoot, { event: 'rule', case: caseId, keys: ruleKeys, lesson: result.lesson.id })
+  const keys = found.findings.length > 0 ? found.keys : [...new Set([...found.keys, causeKey({ scope, rule }, { roots: worktreeRoots(mainRoot) })])]
+  const released = found.releasedKeys.length > 0 ? { releasedKeys: found.releasedKeys } : {}
+  appendCaseEvent(mainRoot, { event: 'rule', case: found.id, keys, ...released, lesson: result.lesson.id })
   return result
 }
 
@@ -870,8 +1024,8 @@ function dispatch(sub, rest, { mainRoot, ledgerRoot }, env) {
   }
   if (sub === 'pending') {
     parseCli(rest)
-    // The issue of a finding is kept in the list and not printed (spec 066 R7).
-    return { pending: listPending(mainRoot).map(({ issue, ...finding }) => finding) }
+    // The issue and the recorded worktrees of a finding are kept in the list and not printed (spec 066 R7).
+    return { pending: listPending(mainRoot).map(({ issue, roots, jobs, ...finding }) => finding) }
   }
   if (sub === 'ingest') {
     const opts = parseCli(rest)
@@ -887,7 +1041,7 @@ function dispatch(sub, rest, { mainRoot, ledgerRoot }, env) {
   if (sub === 'recurrences') {
     parseCli(rest)
     // spec 066 R13 to R16: reads only; the deliveries and the pending findings come from the main checkout, the rules from the ledger.
-    const links = readCaseEvents(mainRoot).filter((event) => (event.event === 'rule' || event.event === 'kept'))
+    const links = linkedRules(readCaseEvents(mainRoot))
     const recurrences = delivery.recurrences(delivery.readDeliveries(mainRoot), pendingFindings(mainRoot), readLessons(ledgerRoot), {
       links,
       roots: worktreeRoots(mainRoot),

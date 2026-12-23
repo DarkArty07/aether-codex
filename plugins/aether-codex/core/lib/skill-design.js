@@ -1,10 +1,12 @@
 'use strict'
 
-// Search, review and byte-for-byte install of skills for full `/aether:design`
-// runs (spec 045, R22-R25, spec 046): the scout names up to 3 search topics
-// from the intent card, covered topics are never searched, trusted authors
-// are downloaded once and pass a deterministic code stage, and anything else
-// is queued in the owner's list (pending.jsonl under .aether/).
+// Search, code review and byte-for-byte install of skills, for `/aether:design`
+// and for the background search of skill-auto.js (spec 045 R22-R25, spec 060):
+// up to 3 topics, the rule's first and then the ones the scout adds; a covered
+// topic is never searched. Trusted authors are only asked first: a skill of any
+// author is downloaded once, passes the deterministic code stage and waits for
+// the reviewer. A content that is rejected is kept by its hash (rejected.jsonl)
+// and is not reviewed again until it changes.
 // Family: skill.
 
 const fs = require('node:fs')
@@ -24,9 +26,10 @@ const MAX_PER_DESIGN = 3
 // One topic first asks each trusted author, then the general search: at most
 // 5 authors per topic, in alphabetical order. The rest are not searched and
 // land in the result's skipped list, never in its errors.
-// Up to 3 download attempts per topic and 3 per design, accepted or not: a
-// rejected skill moves the topic on to its next result, a failed download
-// ends the topic, and an accepted skill ends it too.
+// Up to 3 download attempts per topic and 3 per design, accepted or not. An
+// accepted skill, a failed download and a skill rejected for its content end
+// the topic. A skill that only misses the topic or repeats an installed one,
+// and one whose content was rejected before, move it on to its next result.
 const OWNER_PATTERN = /^[a-z0-9][a-z0-9-]{0,38}$/
 const MAX_OWNERS_PER_TOPIC = 5
 const MAX_DOWNLOADS_PER_TOPIC = 3
@@ -665,19 +668,8 @@ function installForDesign({ cwd, feature, id, home, dataDir, env, now } = {}) {
     }
     const target = path.join(projectRoot, '.agents', 'skills', review.name)
     recordInstall(dataDir, { time: typeof now === 'number' ? now : Date.now(), session: null, source: review.source, scope: 'project', repo: projectRoot, name: review.name, path: target, hash: copied.hash })
-    const warnings = []
-    const lockFile = path.join(projectRoot, 'skills-lock.json')
-    if (fs.existsSync(lockFile)) {
-      try {
-        const lock = JSON.parse(fs.readFileSync(lockFile, 'utf8'))
-        lock.skills = (lock.skills && typeof lock.skills === 'object') ? lock.skills : {}
-        lock.skills[review.name] = { ...(lock.skills[review.name] || {}), source: review.source, computedHash: copied.hash }
-        if (typeof lock.version !== 'number') lock.version = 1
-        fs.writeFileSync(lockFile, JSON.stringify(lock, null, 2) + '\n')
-      } catch (err) {
-        warnings.push(`skills-lock.json was not updated: ${String((err && err.message) || err)}`)
-      }
-    }
+    const lockWarning = installLib.updateSkillsLock(projectRoot, { name: review.name, source: review.source, hash: copied.hash })
+    const warnings = lockWarning ? [lockWarning] : []
     installLib.removeDir(dir)
     installLib.removeReviewRootIfEmpty(projectRoot)
     state.installed.push(id)
@@ -688,8 +680,7 @@ function installForDesign({ cwd, feature, id, home, dataDir, env, now } = {}) {
 
 // The reasons of a rejection are recorded only when the caller passed them by payload (an array); a discard without one
 // (a reviewer that gave no valid verdict, a failed install) removes the folder and records nothing (spec 060 finding 5 and 22).
-function discardForDesign({ id, cwd, feature, dataDir, reasons } = {}) {
-  void feature
+function discardForDesign({ id, cwd, dataDir, reasons } = {}) {
   if (!dataDir) return { ok: false, errors: ['no data directory: set AETHER_DATA_DIR'] }
   if (typeof id !== 'string' || !SKILL_ID.test(id)) return { ok: false, errors: [`unknown skill id "${id}"`] }
   const root = worktreeOf(cwd || '.')

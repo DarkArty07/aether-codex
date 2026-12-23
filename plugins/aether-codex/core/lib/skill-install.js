@@ -341,6 +341,23 @@ function copyReviewed({ from, name, hash, projectRoot, home } = {}) {
   return { ok: true, hash: actual }
 }
 
+// Lists an installed skill with its hash in the project's skills-lock.json, when the project has one. The install stands
+// without it: answers null, or the warning when the lock could not be updated.
+function updateSkillsLock(projectRoot, { name, source, hash }) {
+  const lockFile = path.join(projectRoot, 'skills-lock.json')
+  if (!fs.existsSync(lockFile)) return null
+  try {
+    const lock = JSON.parse(fs.readFileSync(lockFile, 'utf8'))
+    lock.skills = lock.skills && typeof lock.skills === 'object' ? lock.skills : {}
+    lock.skills[name] = { ...(lock.skills[name] || {}), source, computedHash: hash }
+    if (typeof lock.version !== 'number') lock.version = 1
+    fs.writeFileSync(lockFile, JSON.stringify(lock, null, 2) + '\n')
+    return null
+  } catch (err) {
+    return `skills-lock.json was not updated: ${String((err && err.message) || err)}`
+  }
+}
+
 module.exports = {
   FIND_TIMEOUT_MS,
   ADD_TIMEOUT_MS,
@@ -355,6 +372,7 @@ module.exports = {
   removeDir,
   fetchForReview,
   copyReviewed,
+  updateSkillsLock,
   isPersonalArea,
   listEntries,
   installedHash: computedHash,

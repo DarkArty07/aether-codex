@@ -148,3 +148,45 @@ test('el veredicto final no puede ocultar hallazgos importantes',async t=>{
   assert.equal(result.review.verdict,'ready')
   assert.equal(result.review.findings.length,1)
 })
+
+test('un fallo repetido fuera del alcance bloquea la unidad y conserva el intento', async t => {
+  const body = [
+    "if (require('node:fs').existsSync('part1.txt')) {",
+    "  console.log('not ok 1 - independent check')",
+    "  console.log('  ---')",
+    "  console.log('  location: '+process.cwd()+'/external.test.js:1:1')",
+    "  console.log('  ...')",
+    "  process.exitCode=1",
+    "}"
+  ].join('\n')
+  const { repo, start } = setup(t,{ count:1, extra:{ 'check.js':body, 'external.test.js':'// existing test' } })
+  const calls = []
+  const result = await run(repo,start().id,job => {
+    calls.push(job.role)
+    return answer(job)
+  })
+  assert.equal(result.status,'blocked',JSON.stringify(result))
+  assert.match(result.reason,/pruebas externas/)
+  assert.deepEqual(calls,['implementer'])
+})
+
+test('la ruta TAP de un archivo propio en /work conserva el reintento del implementador', async t => {
+  const body = [
+    "const fs = require('node:fs')",
+    "if (fs.existsSync('part1.txt') && fs.readFileSync('part1.txt','utf8') === 'bad') {",
+    "  console.log('not ok 1 - owned check')",
+    "  console.log('  ---')",
+    "  console.log('  location: '+process.cwd()+'/part1.txt:1:1')",
+    "  console.log('  ...')",
+    "  process.exitCode=1",
+    "}"
+  ].join('\n')
+  const { repo, start } = setup(t,{ count:1, extra:{ 'check.js':body } })
+  let attempts = 0
+  const result = await run(repo,start().id,job => {
+    if (job.role === 'implementer' && ++attempts === 1) return answer(job, 'bad')
+    return answer(job)
+  })
+  assert.equal(result.status,'complete',JSON.stringify(result))
+  assert.equal(attempts,2)
+})

@@ -21,7 +21,7 @@ const common = require('./common.js')
 const { exists, nulEntries, pidAlive: processAlive, sleepSync, walkNoFollow } = common
 const { stampDue, writeStamp, STAMP_INTERVAL_MS: SWEEP_STALE_INTERVAL_MS } = require('./tree-clean.js')
 const { recordTiming } = require('./run-timings.js')
-const { readMark } = require('./session.js')
+const { readMark, activityOf } = require('./session.js')
 const { processState } = require('./continuity-store.js')
 
 // Commit shape accepted by adoptUnit and deliverFix: a hex id or branch-like name, never a leading dash.
@@ -121,17 +121,23 @@ function lessonManifestPath(runDir, taskId) {
   return path.join(runDir, 'lessons', `${taskId}.json`)
 }
 
-// spec 066 R13 to R15: the brief reaches the unit at ensure, and each of its rules is recorded as a delivery of the run's job. A run
-// compiled before the manifest existed has none, so nothing is recorded for it.
+// spec 066 R13 to R15: the brief reaches the unit at ensure, and each of its rules is recorded as a delivery of the run's job,
+// once however often the unit is prepared (#392). A run compiled before the manifest existed has none, so nothing is recorded
+// for it. A record that cannot be written never stops the unit: ensure answers with its error code.
 function recordSwarmDelivery(mainRoot, runId, taskId) {
   const manifest = common.parseJson(common.readTextOrEmpty(lessonManifestPath(run.runDir(mainRoot, runId), taskId)))
-  if (!manifest || typeof manifest !== 'object') return
+  if (!manifest || typeof manifest !== 'object') return {}
   const job = swarmJob(runId)
   const lines = [
     ...(Array.isArray(manifest.delivered) ? manifest.delivered : []).map((lesson) => ({ job, task: taskId, lesson, state: 'delivered', via: 'swarm' })),
     ...(Array.isArray(manifest.omitted) ? manifest.omitted : []).map((lesson) => ({ job, task: taskId, lesson, state: 'omitted', via: 'swarm' })),
   ]
-  recordDelivery(mainRoot, lines)
+  try {
+    recordDelivery(mainRoot, lines, { unique: true })
+  } catch (err) {
+    return { deliveryError: err.code || 'unwritable' }
+  }
+  return {}
 }
 
 function advanceUnit(worktree, integration) {
@@ -216,7 +222,7 @@ function readUnitBase(mainRoot, graph, runId, exclusive) {
       if (err.code !== 'ENOENT') throw err
     }
   }
-  throw new Error('integration has unverified state without a proven base; retry ensure after recovery')
+  throw transientEnsure('integration has unverified state without a proven base; retry ensure after recovery')
 }
 
 function markerUnitBase(mainRoot, runId, taskId, raw, tip) {
@@ -269,8 +275,8 @@ function ensureUnit(mainRoot, gitCommonDir, graph, runId, taskId, integrationTip
       // Work an earlier attempt left uncommitted is committed on the branch before the worktree is handed back.
       const validRoot = isWorktreeRoot(worktree)
       const { committed } = validRoot ? commitOwnedWork(worktree, graph.tasks[taskId], taskId) : { committed: [] }
-      recordSwarmDelivery(mainRoot, runId, taskId)
-      return { path: worktree, branch, created: false, salvaged: committed.length > 0, ...(validRoot ? advanceUnit(worktree, integrationTip) : {}) }
+      const delivered = recordSwarmDelivery(mainRoot, runId, taskId)
+      return { path: worktree, branch, created: false, salvaged: committed.length > 0, ...delivered, ...(validRoot ? advanceUnit(worktree, integrationTip) : {}) }
     }
     if (exists(path.join(worktree, '.git'))) {
       throw new Error(`refusing to remove ${worktree}: it has a .git entry but git does not list it as a worktree`)
@@ -285,8 +291,8 @@ function ensureUnit(mainRoot, gitCommonDir, graph, runId, taskId, integrationTip
   if (reused) git(['worktree', 'add', '--force', worktree, branch], mainRoot)
   else git(['worktree', 'add', '--force', '-b', branch, worktree, integrationTip], mainRoot)
   fs.mkdirSync(run.tmpDir(worktree), { recursive: true })
-  recordSwarmDelivery(mainRoot, runId, taskId)
-  return { path: worktree, branch, created: true, salvaged: false, ...(reused ? advanceUnit(worktree, integrationTip) : {}) }
+  const delivered = recordSwarmDelivery(mainRoot, runId, taskId)
+  return { path: worktree, branch, created: true, salvaged: false, ...delivered, ...(reused ? advanceUnit(worktree, integrationTip) : {}) }
 }
 
 // Commits on the unit's branch what the task owns among the worktree's uncommitted files, and names the
@@ -734,6 +740,10 @@ const MERGE_LOCK_STALE_MS = 30 * 60 * 1000
 const MERGE_WAIT_MS = 30 * 60 * 1000
 const MERGE_POLL_MS = 200
 const MERGE_GUARD_RETRIES = 2
+function transientEnsure(message) {
+  return Object.assign(new Error(message), { code: 'AETHER_RETRY_ENSURE' })
+}
+
 const MERGE_LOCK_BUSY = 'integration merge lock is busy; retry the operation'
 
 function mergeLockFile(mainRoot, runId) {
@@ -858,7 +868,7 @@ function takeMergeLock(file, retries = Infinity) {
     })
     if (lock) return lock
     guardBusy = lock === undefined ? guardBusy + 1 : 0
-    if (attempt >= retries || guardBusy > (retries === Infinity ? 25 : MERGE_GUARD_RETRIES)) throw new Error(MERGE_LOCK_BUSY)
+    if (attempt >= retries || guardBusy > (retries === Infinity ? 25 : MERGE_GUARD_RETRIES)) throw transientEnsure(MERGE_LOCK_BUSY)
     sleepSync(MERGE_POLL_MS)
   }
 }
@@ -872,7 +882,7 @@ function dropMergeLock(file, mine) {
       return true
     })
     if (dropped) return
-    if (attempt >= MERGE_GUARD_RETRIES) throw new Error(MERGE_LOCK_BUSY)
+    if (attempt >= MERGE_GUARD_RETRIES) throw transientEnsure(MERGE_LOCK_BUSY)
     sleepSync(MERGE_POLL_MS)
   }
 }
@@ -1641,10 +1651,11 @@ function hasRecordStatus(runId, status, dir = null) {
   })
 }
 
-// The session that launched a swarm run, from its state.json (compile writes it), or null.
-function runSessionOf(mainRoot, runId) {
+// The original session and every session that has since recompiled this run.
+function runSessionsOf(mainRoot, runId) {
   const state = orEmpty(() => run.readJson(path.join(run.runDir(mainRoot, runId), 'state.json')), null)
-  return state && typeof state.session === 'string' && state.session !== '' ? state.session : null
+  return [...new Set([state?.session, ...(Array.isArray(state?.sessions) ? state.sessions : [])])]
+    .filter((id) => typeof id === 'string' && id !== '')
 }
 
 // True when the session's usage meter wrote a file at or after `cutoff`: the run made calls in the window.
@@ -1658,19 +1669,13 @@ function sessionActive(dataDir, session, cutoff) {
   if (!session) return false
   const mark = readMark(dataDir, session)
   if (!mark) return false
-  const lastActivity = typeof mark.lastActivity === 'number' ? mark.lastActivity : Number(mark.startedAt) || 0
-  return lastActivity >= cutoff || processState(mark.claude ?? null) === 'alive'
+  return activityOf(mark) >= cutoff || processState(mark.claude ?? null) === 'alive'
 }
 
-// Removes runs that were never finalized and have had no activity for `hours`, plus leftovers
-// whose run directory is already gone (only the unit worktrees and the branches whose work is integrated: a branch with
-// work that is not integrated, or a patch of a task not integrated, is kept). Activity is any change in the run directory or in the
-// run's unit worktrees. Each removal is recorded, with the tip of every branch it deletes taken
-// before the deletion. A run whose sweep keeps saved branches (an interrupted run) is not removed:
-// it is recorded once as interrupted-saved, and its run directory stays for the relaunch.
-// A run whose sweep keeps retained branches, patches, worktrees, branches or a live marker (R7)
-// keeps its run directory too, is not counted in `swept`, and is recorded as abandoned only once.
-// A second call within SWEEP_STALE_INTERVAL_MS of the last sweep does nothing.
+// R17–19. Leave live sessions, recent usage and recent work untouched. Only a
+// recognizable swarm may be abandoned. Saved branches and other interrupted
+// work are recorded separately. Preserve the run while any work remains.
+// No usable graph means no proof of integration. Keep the files and branches.
 function sweepStale(cwd, { hours = 24, now = Date.now(), dataDir = null } = {}) {
   const resolvedDataDir = dataDir ?? run.dataDir()
   const recordDir = dataDir ?? run.sharedDir()
@@ -1707,10 +1712,10 @@ function sweepStale(cwd, { hours = 24, now = Date.now(), dataDir = null } = {}) 
   for (const id of [...ids].sort()) {
     const dir = run.runDir(mainRoot, id)
     const worktreesDir = run.worktreesDir(mainRoot, id)
-    const session = runSessionOf(mainRoot, id)
+    const sessions = runSessionsOf(mainRoot, id)
     const active = fs.existsSync(dir) && (
       modifiedSince(dir, cutoff) || modifiedSince(worktreesDir, cutoff) ||
-      callsWithin(resolvedDataDir, session, cutoff) || sessionActive(resolvedDataDir, session, cutoff)
+      sessions.some((id) => callsWithin(resolvedDataDir, id, cutoff) || sessionActive(resolvedDataDir, id, cutoff))
     )
     if (active) continue
     const sweptAt = new Date(now).toISOString()
@@ -1742,6 +1747,10 @@ function sweepStale(cwd, { hours = 24, now = Date.now(), dataDir = null } = {}) 
       if (!hasRecordStatus(id, 'interrupted-saved', dataDir)) run.appendRecord({ runId: id, status: 'interrupted-saved', sweptAt, repo: mainRoot }, recordDir)
       continue
     }
+    // An interrupted or paused run is recorded once as paused, never as abandoned.
+    if (interrupted && lastStatus !== 'finalized' && !alreadyAbandoned && !hasRecordStatus(id, 'paused', dataDir)) {
+      run.appendRecord({ runId: id, status: 'paused', sweptAt, repo: mainRoot }, recordDir)
+    }
     if (live.length > 0) continue
     // Unmerged work kept as patches and retained branches, or any worktree or branch remaining,
     // keeps the run directory with its graph and patches (R7): not swept, abandoned recorded once.
@@ -1749,10 +1758,6 @@ function sweepStale(cwd, { hours = 24, now = Date.now(), dataDir = null } = {}) 
     const hasPatches = pendingPatches(mainRoot, id, patchesDir).length > 0
     if ((sweep.retainedBranches && sweep.retainedBranches.length > 0) || hasPatches) continue
     if (sweep.remaining.worktrees.length > 0 || sweep.remaining.branches.length > 0) continue
-    // An interrupted or paused run is recorded once as paused, never as abandoned.
-    if (interrupted && lastStatus !== 'finalized' && !alreadyAbandoned && !hasRecordStatus(id, 'paused', dataDir)) {
-      run.appendRecord({ runId: id, status: 'paused', sweptAt, repo: mainRoot }, recordDir)
-    }
     assertInside(dir, path.join(run.aetherDir(mainRoot), 'runs'))
     fs.rmSync(dir, { recursive: true, force: true })
     swept.push(id)

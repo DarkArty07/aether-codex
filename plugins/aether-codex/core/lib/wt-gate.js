@@ -81,7 +81,7 @@ function parseTapLocations(output, worktree) {
 function resolveInWorktree(loc, worktree) {
   if (!loc || !worktree) return null
   const wt = path.resolve(worktree)
-  const resolved = path.resolve(wt, loc)
+  const resolved = path.resolve(wt, loc.startsWith('/work/') ? './' + loc.slice(6) : loc)
   let rel = path.relative(wt, resolved)
   if (rel.startsWith('..') || path.isAbsolute(rel)) {
     try {

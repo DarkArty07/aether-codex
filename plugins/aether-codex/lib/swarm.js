@@ -24,6 +24,8 @@ const serious = review => review.findings.filter(f => f.severity !== 'minor')
 const clip = text => String(text || '').slice(-4000)
 const lines = (...parts) => parts.join('\n\n')
 const clean = cwd => !git(['status','--porcelain'],cwd).stdout
+const foreignTests = gate => gate.pass === false && Array.isArray(gate.findings) &&
+  gate.findings.length > 0 && gate.findings.every(item => item?.own === false)
 const timeout = ctx => ({ timeoutMs: Math.min(600000,ctx.remaining()) })
 
 function checkIntegration(ctx) {
@@ -185,7 +187,11 @@ async function implement(ctx,id) {
     }
     requireSafe(clean(cwd) && currentBranch(cwd) === branch && head(cwd) === unit.commit, 'Cambió la unidad ' + id)
     if (unit.phase === 'gate') {
-      const gate = gateCommand(folder,req.id,id,timeout(ctx))
+      let gate = gateCommand(folder,req.id,id,timeout(ctx))
+      if (!gate.timedOut && foreignTests(gate)) {
+        gate = gateCommand(folder,req.id,id,timeout(ctx))
+        if (!gate.timedOut && foreignTests(gate)) stop(id + ' tiene pruebas externas que fallaron dos veces. Revisa si hay una regresión.')
+      }
       if (gate.timedOut) throw failure('TIMEOUT','Las pruebas de ' + id + ' quedaron incompletas')
       if (!gate.pass) {
         const findings = gate.findings.map(f => ({file:f.file || id, what:f.what || 'Pruebas fallidas'}))

@@ -47,20 +47,17 @@ function fileSignal(names, signal) {
   return names.some((name) => name === wanted || name.toLowerCase() === wanted.toLowerCase())
 }
 
-function addRequirementNames(text, names) {
+function addRequirementNames(text, declare) {
   for (const line of text.split(/\r?\n/)) {
     const code = line.replace(/#.*$/, '').trim()
     if (!code || code.startsWith('-')) continue
     const match = code.match(/^([a-z0-9][a-z0-9._-]*)/)
-    if (match) names.add(match[1])
+    if (match) declare(match[1], false)
   }
 }
 
-function addQuotedPackages(segment, names) {
-  for (const quoted of segment.matchAll(/["']\s*([a-z0-9][a-z0-9._-]*)/g)) {
-    names.add(quoted[1])
-  }
-}
+// The sections of pyproject.toml that list what only the development of the project needs.
+const DEV_SECTION = /^(?:dependency-groups|tool\.poetry\.(?:dev-dependencies|group\..+)|tool\.pdm\.dev-dependencies|tool\.uv)$/
 
 function isPyprojectArraySection(section, key) {
   if (section === 'project' && key === 'dependencies') return true
@@ -70,14 +67,18 @@ function isPyprojectArraySection(section, key) {
   return section.endsWith('.dependencies') && key === 'dependencies'
 }
 
-function addPyprojectNames(text, names) {
+function addPyprojectNames(text, declare) {
   let section = ''
   let inDepArray = false
+  const add = (name) => declare(name, DEV_SECTION.test(section))
+  const addQuoted = (segment) => {
+    for (const quoted of segment.matchAll(/["']\s*([a-z0-9][a-z0-9._-]*)/g)) add(quoted[1])
+  }
   for (const line of text.split(/\r?\n/)) {
     const code = line.replace(/#.*$/, '')
     if (inDepArray) {
       const end = code.indexOf(']')
-      addQuotedPackages(end >= 0 ? code.slice(0, end) : code, names)
+      addQuoted(end >= 0 ? code.slice(0, end) : code)
       if (end >= 0) inDepArray = false
       continue
     }
@@ -88,33 +89,41 @@ function addPyprojectNames(text, names) {
     }
     if (/^tool\.poetry\.(?:dev-)?dependencies$/.test(section) || /^tool\.poetry\.group\.[^.]+\.dependencies$/.test(section)) {
       const pkg = code.match(/^\s*([a-z0-9][a-z0-9._-]*)\s*=/)
-      if (pkg) names.add(pkg[1])
+      if (pkg) add(pkg[1])
       continue
     }
     const arr = code.match(/^\s*([a-z0-9._-]+)\s*=\s*\[(.*)$/)
     if (arr && isPyprojectArraySection(section, arr[1])) {
       const rest = arr[2]
       const end = rest.indexOf(']')
-      addQuotedPackages(end >= 0 ? rest.slice(0, end) : rest, names)
+      addQuoted(end >= 0 ? rest.slice(0, end) : rest)
       if (end < 0) inDepArray = true
     }
   }
 }
 
-// The dependency names of the project, each one whole: a longer name, or a description that merely contains it, is not that dependency.
-function dependencyNames(root) {
-  const names = new Set()
+// The packages the project declares, each name whole: a longer name, or a description that merely contains it, is not that
+// package. Answers a Map from the name to whether it only serves development; a package also declared for use does not.
+function declaredPackages(root) {
+  const packages = new Map()
+  const declare = (name, dev) => packages.set(name, dev && packages.get(name) !== false)
   try {
     const pkg = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'))
-    for (const name of Object.keys({ ...(pkg.dependencies || {}), ...(pkg.devDependencies || {}), ...(pkg.optionalDependencies || {}) })) names.add(name.toLowerCase())
+    for (const [key, dev] of [['dependencies', false], ['devDependencies', true], ['optionalDependencies', false]]) {
+      for (const name of Object.keys(pkg[key] || {})) declare(name.toLowerCase(), dev)
+    }
   } catch {}
   try {
-    addRequirementNames(fs.readFileSync(path.join(root, 'requirements.txt'), 'utf8').toLowerCase(), names)
+    addRequirementNames(fs.readFileSync(path.join(root, 'requirements.txt'), 'utf8').toLowerCase(), declare)
   } catch {}
   try {
-    addPyprojectNames(fs.readFileSync(path.join(root, 'pyproject.toml'), 'utf8').toLowerCase(), names)
+    addPyprojectNames(fs.readFileSync(path.join(root, 'pyproject.toml'), 'utf8').toLowerCase(), declare)
   } catch {}
-  return names
+  return packages
+}
+
+function dependencyNames(root) {
+  return new Set(declaredPackages(root).keys())
 }
 
 // Whole-word match: the word, or its plural, never a part of a longer word ("colab" is not in "colaborar").
@@ -309,20 +318,19 @@ const VALID_TOPIC_ID = /^[a-z0-9]+(-[a-z0-9]+)*$/
 // the flow, the mod and main. Defined here so skill-design.js and deriveTopics share it.
 const TOPIC_PATTERN = /^[a-z0-9]{1,24}(-[a-z0-9]{1,24}){0,2}$/
 
-const MANIFEST_TOPICS = [
-  ['project.godot', 'godot'],
-  ['Cargo.toml', 'rust'],
-  ['go.mod', 'golang'],
-  ['Gemfile', 'ruby'],
-  ['composer.json', 'php'],
+// The files that show what a project is written in: its manifests and its source files.
+const LANGUAGE_FILES = [
+  [['project.godot', '.gd', '.tscn'], 'godot'],
+  [['Cargo.toml', '.rs'], 'rust'],
+  [['go.mod', '.go'], 'golang'],
+  [['Gemfile'], 'ruby'],
+  [['composer.json'], 'php'],
+  [['.py'], 'python'],
+  [['.ts', '.tsx'], 'typescript'],
 ]
 
-const EXTENSION_TOPICS = [
-  [['.gd', '.tscn'], 'godot'],
-  [['.py'], 'python'],
-  [['.rs'], 'rust'],
-  [['.go'], 'golang'],
-  [['.ts', '.tsx'], 'typescript'],
+// The files that show something else the project uses.
+const OTHER_FILES = [
   [['.vue'], 'vue'],
   [['.svelte'], 'svelte'],
   [['.sql'], 'sql'],
@@ -391,38 +399,60 @@ function techTermsOf(loaded, hasCustomConfig) {
   }
 }
 
-// The only words of a text that may become a topic (spec 060): the ids of the config topics, the manifest and
-// extension ids, the technical terms, and the dependency names of the project. A word of a config topic (its
-// words or skillKeywords) never becomes a topic of its own: topicSignaled gives its config topic by the word,
-// so "modelo" or "compose" give no topic (fifth review, finding 1). Phrases are matched whole by topicSignaled.
-function textVocabulary(loaded, hasCustomConfig, deps) {
-  const vocabulary = new Set()
+// The technologies the rule knows by name: the ids of the config topics, the ones a file shows and the technical terms.
+// A word of a config topic (its words or skillKeywords) never becomes a topic of its own: topicSignaled gives its config
+// topic by the word, so "modelo" or "compose" give no topic (spec 060, fifth review, finding 1).
+function knownTechnologies(loaded, hasCustomConfig) {
+  const known = new Set()
   const add = (value) => {
     if (typeof value !== 'string') return
     const word = foldText(value).trim()
-    if (VALID_TOPIC_ID.test(word)) vocabulary.add(word)
+    if (VALID_TOPIC_ID.test(word)) known.add(word)
   }
   for (const topic of Array.isArray(loaded.topics) ? loaded.topics : []) {
     if (!topic || typeof topic !== 'object') continue
     add(topic.id)
   }
-  for (const [, topicId] of MANIFEST_TOPICS) add(topicId)
-  for (const [, topicId] of EXTENSION_TOPICS) add(topicId)
+  for (const [, topicId] of [...LANGUAGE_FILES, ...OTHER_FILES]) add(topicId)
   for (const term of techTermsOf(loaded, hasCustomConfig)) add(term)
-  for (const dep of deps) add(normalizeTopicId(dep))
+  return known
+}
+
+// The topic a package stands for (issue #380): the known technology it belongs to, by its scope (`@angular/core`,
+// `@sveltejs/kit`) or by its name with or without the js ending (`kafkajs`, `next`), or else the package itself. Null for a
+// type declaration (`@types/node`), which says nothing that its own package does not.
+function packageTopic(name, technologies) {
+  if (name.startsWith('@types/')) return null
+  const base = normalizeTopicId(name.startsWith('@') ? name.split('/')[0] : name)
+  const technology = base && [base, base.replace(/-?js$/, ''), `${base}js`].find((id) => technologies.has(id))
+  return technology ? { id: technology, known: true } : { id: normalizeTopicId(name), known: false }
+}
+
+// The only words of a text that may become a topic (spec 060), each with its topic: the known technologies and the names of
+// the project's packages, whatever each one serves. The name of a package that is known by a longer one (`next`, for nextjs)
+// is a common word, so it names nothing (issue #380). Phrases are matched whole by topicSignaled.
+function textVocabulary(technologies, packages) {
+  const vocabulary = new Map([...technologies].map((id) => [id, id]))
+  for (const { name, id } of packages) {
+    const word = normalizeTopicId(name)
+    if (word && !vocabulary.has(word) && id !== `${word}js`) vocabulary.set(word, id)
+  }
   return vocabulary
 }
 
-// Deterministic rule-based topic derivation from config topics, manifests/deps,
-// shallow file extensions, and technical tokens in text/intent/document, minus
-// topics already covered by an installed skill. When the call has a text, an
-// intent or a document, the topics that come from them go first (spec 060).
+// Deterministic rule-based topic derivation from config topics, manifests, declared packages, shallow file extensions, and
+// technical tokens in text/intent/document, minus topics already covered by an installed skill. A search has few places, so
+// the order counts (issue #380): the config topics, what the project is written in, the known technologies of its packages, the
+// other technologies its files show, and last the packages it only uses. A package that only serves development is a topic when
+// it is a known technology or when a text names it. When the call has a text, an intent or a document, the topics that come from
+// them go first (spec 060).
 function deriveTopics({ cwd, text = '', intentPath = null, documentPath = null, home, dataDir, config = null } = {}) {
   const loaded = config || loadSkillsConfig()
   let root = cwd || process.cwd()
   try { root = repoPaths(root).worktree } catch {}
   const names = shallowNames(root)
-  const deps = dependencyNames(root)
+  const declared = declaredPackages(root)
+  const deps = new Set(declared.keys())
   // Only an explicit card: the fallback to .specify/feature.json would bring in another feature's intent (spec 060, third review finding 1).
   const intentText = intentPath ? readIntentText(root, intentPath) : ''
   const docText = readDocumentText(root, documentPath)
@@ -432,7 +462,11 @@ function deriveTopics({ cwd, text = '', intentPath = null, documentPath = null, 
     .toLowerCase()
   const blobs = installedBlobs({ cwd: root, home, dataDir })
   const stopWords = buildStopWords(loaded, Boolean(config))
-  const vocabulary = textVocabulary(loaded, Boolean(config), deps)
+  const technologies = knownTechnologies(loaded, Boolean(config))
+  const packages = [...declared]
+    .map(([name, dev]) => ({ name, dev, ...packageTopic(name, technologies) }))
+    .filter(({ id }) => id && !stopWords.has(id))
+  const vocabulary = textVocabulary(technologies, packages)
   const hasText = Boolean((typeof text === 'string' && text.trim()) || intentPath || documentPath)
   const candidates = new Map()
 
@@ -445,7 +479,8 @@ function deriveTopics({ cwd, text = '', intentPath = null, documentPath = null, 
       known.fromText = known.fromText || fromText
       return
     }
-    const label = typeof candidate.label === 'string' && candidate.label ? candidate.label : candidate.id
+    // The label with spaces is the query and the keyword that the design flow gives the same id (issue #374, finding 10).
+    const label = typeof candidate.label === 'string' && candidate.label ? candidate.label : candidate.id.split('-').join(' ')
     candidates.set(candidate.id, { ...candidate, label, fromText })
   }
 
@@ -457,23 +492,20 @@ function deriveTopics({ cwd, text = '', intentPath = null, documentPath = null, 
     if (viaText || viaFiles) consider(topic, viaText)
   }
 
-  for (const [manifest, topicId] of MANIFEST_TOPICS) {
-    if (fileSignal(names, manifest)) consider({ id: topicId, label: topicId }, false)
-  }
-  for (const dep of deps) {
-    const id = normalizeTopicId(dep)
-    if (id && !stopWords.has(id)) consider({ id, label: id }, false)
-  }
-
-  for (const [signals, topicId] of EXTENSION_TOPICS) {
-    if (signals.some((signal) => fileSignal(names, signal))) consider({ id: topicId, label: topicId }, false)
-  }
+  const shownBy = (table) => table.filter(([signals]) => signals.some((signal) => fileSignal(names, signal))).map(([, id]) => id)
+  const used = packages.filter((entry) => entry.known).map((entry) => entry.id)
+  const helpers = packages.filter((entry) => !entry.known && !entry.dev).map((entry) => entry.id)
+  // The package of a language (`typescript`) shows it too, when no source file is near the root.
+  const languages = [...shownBy(LANGUAGE_FILES), ...used.filter((id) => LANGUAGE_FILES.some(([, language]) => language === id))]
+  for (const id of [...languages, ...used, ...shownBy(OTHER_FILES), ...helpers]) consider({ id }, false)
 
   for (const token of extractTextTokens(rawText, stopWords)) {
-    if (vocabulary.has(token)) consider({ id: token, label: token }, true)
+    if (vocabulary.has(token)) consider({ id: vocabulary.get(token) }, true)
   }
 
-  const uncovered = [...candidates.values()].filter((candidate) => !topicCovered(blobs, candidate))
+  // A derived topic is also covered by its label ("React Native"), as the search itself reads it, so it takes no place in vain.
+  const covered = (topic) => topicCovered(blobs, topic.skillKeywords ? topic : { ...topic, skillKeywords: [topic.label] })
+  const uncovered = [...candidates.values()].filter((candidate) => !covered(candidate))
   if (hasText) uncovered.sort((a, b) => Number(b.fromText) - Number(a.fromText))
   // A config topic keeps its skillKeywords, so the search matches its obvious results (docker-* for containers) (spec 060, seventh review finding 1).
   return uncovered.map(({ id, label, skillKeywords }) => ({ id, label, ...(Array.isArray(skillKeywords) && skillKeywords.length > 0 ? { skillKeywords } : {}), source: 'rule' }))

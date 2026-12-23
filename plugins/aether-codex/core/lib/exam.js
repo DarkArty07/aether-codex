@@ -206,7 +206,10 @@ function idsCheckout(cwd, feature, { dataDir = null } = {}) {
   const dir = resolveExamDir(mainRoot, feature, dataDir)
   if (!dir) return { feature, tests: [] }
   const exam = readExam(dir)
-  const tests = Array.isArray(exam?.tests) ? exam.tests.map((t) => ({ id: t.id, criterion: t.criterion })) : []
+  const problem = examProblem(exam, dir)
+  if (problem) throw new Error('stored exam inventory is invalid')
+  // Expose only the relative names needed to avoid collisions when extending a test.
+  const tests = exam.tests.map(({ id, criterion, files }) => ({ id, criterion, ...(files.length ? { files } : {}) }))
   return { feature, tests }
 }
 

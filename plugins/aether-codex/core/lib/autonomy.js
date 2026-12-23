@@ -12,12 +12,12 @@ const { ownerMessages, findTranscript } = require('./voice.js')
 const { newRunId, isRunId, dataDir: runDataDir, sharedDir: runSharedDir, sharedReadDirs, currentHarness, aetherDir, runDir, isDelegateRunGraph } = require('./run.js')
 const { readBrakeSettings, isAetherSession } = require('./session.js')
 const { repoPaths, isRepository } = require('./git.js')
-const { isObject } = require('./common.js')
+const { isObject, sleepSync } = require('./common.js')
 const { trustedFile, readTrusted } = require('./skill-rules.js')
-const { report: reportRun, runStartOf, finalizedRecords, readUsage } = require('./report.js')
+const { report: reportRun, runStartOf, readUsage } = require('./report.js')
 const { loadPrices, priceEntry } = require('./prices.js')
 const { delegateAttemptWindows, attemptBriefText, readAllEntries, isLaunch } = require('./delegate-log.js')
-const { leadSpendIn } = require('./spend.js')
+const { leadSpendReading } = require('./spend.js')
 
 const CLASSES = ['merge-main', 'push', 'publish', 'deploy', 'delete', 'credentials', 'paid-call', 'skill-install']
 const SCOPES = ['repo', 'session']
@@ -56,9 +56,10 @@ function findQuote(lines, quote) {
   return null
 }
 
-// The lines of a session's transcript, or null when there is none or it cannot be read.
-function transcriptLines(sessionId, configDir) {
-  const file = findTranscript(sessionId, { configDir })
+// The lines of a session's transcript, or null when there is none or it cannot be read. `env` locates the harness
+// folders, process.env when absent.
+function transcriptLines(sessionId, configDir, env) {
+  const file = findTranscript(sessionId, { configDir, env })
   if (!file) return null
   try {
     return fs.readFileSync(file, 'utf8').split('\n')
@@ -67,8 +68,8 @@ function transcriptLines(sessionId, configDir) {
   }
 }
 
-function readSessionRecords(configDir, sessionId) {
-  const lines = transcriptLines(sessionId, configDir)
+function readSessionRecords(configDir, sessionId, env) {
+  const lines = transcriptLines(sessionId, configDir, env)
   if (lines === null) return { found: false, records: [] }
   const records = []
   for (const line of lines) {
@@ -301,8 +302,21 @@ function occurrenceNegated(text, index, quote) {
   return false
 }
 
+// A complete first-person postponement can end immediately before a separate
+// imperative (#368). Allow this boundary only for starting work, never for a
+// grant, renewal or an irreversible action. Both phrases must stand on their own.
+function separateWorkOrder(text, index, match) {
+  const [from] = clauseAround(text, index)
+  const previous = foldNeg(text.slice(from, index)).trim()
+  if (!/^(?:yo\s+)?no\s+(?:(?:la|lo|las|los)\s+)?voy\s+a\s+(?:hacer(?:la|lo|las|los)?|implementar(?:la|lo|las|los)?)\s+(?:aun|todavia|ahora)$/.test(previous)) return false
+  const order = foldNeg(text.slice(index)).trim()
+  if (!/^traba?ja\s+aut[o]?nomamente\s+en\s+\p{L}/u.test(order)) return false
+  if (foldNeg(match).trim() !== order.replace(/[.!]+$/, '') && foldNeg(match).trim() !== order) return false
+  return !/[?¿"'«»“”\x60]/u.test(text) && !foldedWordsOf(order).some(w => SINGLE_NEGATORS.has(w))
+}
+
 // verifyQuote, with the transcript lines supplied by linesOf(sessionId).
-function verifyWith(sessionId, quote, linesOf, { allowNegation = false, all = false } = {}) {
+function verifyWith(sessionId, quote, linesOf, { allowNegation = false, all = false, starting = false } = {}) {
   if (Array.from(normalize(quote)).length < MIN_QUOTE) return { ok: false, reason: `the quote must have at least ${MIN_QUOTE} characters` }
   const lines = linesOf(sessionId)
   if (lines === null) return { ok: false, reason: `${NO_TRANSCRIPT}${sessionId}` }
@@ -329,7 +343,7 @@ function verifyWith(sessionId, quote, linesOf, { allowNegation = false, all = fa
     let plain = false
     let hit
     while ((hit = pattern.exec(nfc)) !== null) {
-      if (!occurrenceNegated(nfc, hit.index, quote)) plain = true
+      if (!occurrenceNegated(nfc, hit.index, quote) || (starting && separateWorkOrder(nfc, hit.index, hit[0]))) plain = true
       if (hit[0].length === 0) pattern.lastIndex += 1
       if (plain) break
     }
@@ -343,15 +357,15 @@ function verifyWith(sessionId, quote, linesOf, { allowNegation = false, all = fa
   return { ok: false, reason: NEGATED_REASON }
 }
 
-function verifyQuote(sessionId, quote, { configDir, allowNegation = false, all = false } = {}) {
-  return verifyWith(sessionId, quote, (id) => transcriptLines(id, configDir), { allowNegation, all })
+function verifyQuote(sessionId, quote, { configDir, allowNegation = false, all = false, env } = {}) {
+  return verifyWith(sessionId, quote, (id) => transcriptLines(id, configDir, env), { allowNegation, all })
 }
 
 // A grant's status, reading each session's transcript at most once per statusReader.
-function statusReader(configDir) {
+function statusReader(configDir, env) {
   const cache = new Map()
   const linesOf = (id) => {
-    if (!cache.has(id)) cache.set(id, transcriptLines(id, configDir))
+    if (!cache.has(id)) cache.set(id, transcriptLines(id, configDir, env))
     return cache.get(id)
   }
   return (grant) => {
@@ -416,6 +430,33 @@ function writeGrants(mainRoot, registry) {
   writeJsonFile(grantsPath(mainRoot), { grants: registry.grants, revoked: registry.revoked })
 }
 
+// How long a writer waits for a registry lock another one holds, and how often it looks again.
+const LOCK_WAIT_MS = 2000
+const LOCK_POLL_MS = 25
+// The marker a lock holds: the owner's pid, its start time where /proc gives one, and a random part.
+const LOCK_MARKER = /^([1-9][0-9]*)(?:-(0|[1-9][0-9]*))?-[0-9a-f]{32}$/
+
+// The state and the start time (clock ticks since boot, field 22 of /proc/<pid>/stat) of process `pid`, or null where
+// /proc gives none: not Linux, or no such process. The command name can hold spaces and parentheses.
+function processIdentity(pid) {
+  try {
+    const stat = fs.readFileSync(`/proc/${pid}/stat`, 'utf8')
+    const fields = stat.slice(stat.lastIndexOf(') ') + 2).trim().split(/\s+/)
+    return /^(0|[1-9][0-9]*)$/.test(fields[19] ?? '') ? { state: fields[0], start: fields[19] } : null
+  } catch {
+    return null
+  }
+}
+
+// Whether the process that wrote a marker is gone: no such process, a zombie, or another process under its pid (the
+// start time differs). With no start time to compare, only a pid with no process counts as gone.
+function lockOwnerGone(pid, start) {
+  const current = processIdentity(pid)
+  if (current && (current.state === 'Z' || (start !== undefined && current.start !== start))) return true
+  try { process.kill(pid, 0) } catch (err) { return err.code === 'ESRCH' }
+  return false
+}
+
 // Remove only the observed marker. A successor publishes a nonempty directory,
 // so even a delayed cleanup cannot remove its lock.
 function removeGrantsLockMarker(lock, marker) {
@@ -427,65 +468,80 @@ function removeGrantsLockMarker(lock, marker) {
   }
 }
 
+// { free: true } when the lock can be taken again (it was gone, empty, or its dead owner's marker was removed);
+// otherwise { free: false, owner } with the pid that holds it, or null when its content names none.
 function recoverGrantsLock(lock) {
   let markers
   try { markers = fs.readdirSync(lock, { withFileTypes: true }) } catch (err) {
-    if (err.code === 'ENOENT') return true
-    if (err.code === 'ENOTDIR') return false
+    if (err.code === 'ENOENT') return { free: true }
+    if (err.code === 'ENOTDIR') return { free: false, owner: null }
     throw err
   }
-  if (markers.length === 0) return true
-  if (markers.length !== 1 || !markers[0].isFile()) return false
-  const marker = markers[0].name
-  const match = /^([1-9][0-9]*)-[0-9a-f]{32}$/.exec(marker)
-  if (!match || Number(match[1]) > 0x7fffffff) return false
-  try { process.kill(Number(match[1]), 0) } catch (err) {
-    if (err.code !== 'ESRCH') return false
-    removeGrantsLockMarker(lock, marker)
-    return true
-  }
-  return false
+  if (markers.length === 0) return { free: true }
+  const match = markers.length === 1 && markers[0].isFile() ? LOCK_MARKER.exec(markers[0].name) : null
+  if (!match || Number(match[1]) > 0x7fffffff) return { free: false, owner: null }
+  const pid = Number(match[1])
+  if (!lockOwnerGone(pid, match[2])) return { free: false, owner: pid }
+  removeGrantsLockMarker(lock, markers[0].name)
+  return { free: true }
 }
 
-// Publish the marker and directory together, so a live owner is always visible.
-function withGrantsLock(mainRoot, action) {
+function lockedError(lock, owner) {
+  const who = owner === null ? 'held by an unknown owner' : `held by process ${owner}`
+  return new Error(`grants registry is locked; retry the operation (lock: ${lock}, ${who}; remove it only when no aether-autonomy command is running)`)
+}
+
+// Publish the marker and directory together, so a live owner is always visible. A busy lock is waited for briefly.
+function withGrantsLock(mainRoot, action, { waitMs = LOCK_WAIT_MS } = {}) {
   const lock = grantsPath(mainRoot) + '.lock'
   fs.mkdirSync(path.dirname(lock), { recursive: true })
-  const marker = `${process.pid}-${crypto.randomBytes(16).toString('hex')}`
+  const start = processIdentity(process.pid)?.start
+  const marker = `${process.pid}${start === undefined ? '' : `-${start}`}-${crypto.randomBytes(16).toString('hex')}`
   const staging = fs.mkdtempSync(lock + '-')
   try {
     fs.writeFileSync(path.join(staging, marker), '')
-    for (let attempt = 0; attempt < 2; attempt++) {
+    const deadline = Date.now() + waitMs
+    let retriedNow = false
+    for (;;) {
       try { fs.renameSync(staging, lock) } catch (err) {
-        if (!['ENOTEMPTY', 'EEXIST', 'ENOTDIR', 'EISDIR'].includes(err.code)) throw err
-        if (attempt === 0 && ['ENOTEMPTY', 'EEXIST'].includes(err.code) && recoverGrantsLock(lock)) continue
-        break
+        // A lock that is not a directory is not one of ours and no wait frees it.
+        if (err.code === 'ENOTDIR' || err.code === 'EISDIR') throw lockedError(lock, null)
+        if (err.code !== 'ENOTEMPTY' && err.code !== 'EEXIST') throw err
+        const held = recoverGrantsLock(lock)
+        // A lock just freed is taken at once; otherwise look again after a pause, until the deadline.
+        if (held.free && !retriedNow) {
+          retriedNow = true
+          continue
+        }
+        retriedNow = false
+        if (Date.now() >= deadline) throw lockedError(lock, held.owner ?? null)
+        sleepSync(LOCK_POLL_MS)
+        continue
       }
       try { return action() } finally { removeGrantsLockMarker(lock, marker) }
     }
-    throw new Error('grants registry is locked; retry the operation')
   } finally {
     removeGrantsLockMarker(staging, marker)
   }
 }
 
-function grant(mainRoot, { class: cls, quote, session, scope = 'repo' }, { configDir, now = Date.now() } = {}) {
+function grant(mainRoot, { class: cls, quote, session, scope = 'repo' }, { configDir, now = Date.now(), env, lockWaitMs } = {}) {
   assertClass(cls)
   assertScope(scope)
-  const verified = verifyQuote(session, quote, { configDir })
+  const verified = verifyQuote(session, quote, { configDir, env })
   if (!verified.ok) return { ok: false, reason: verified.reason }
   return withGrantsLock(mainRoot, () => {
     const registry = readGrants(mainRoot)
-    const record = { class: cls, scope, quote, harness: currentHarness(), session, time: verified.time, added: new Date(now).toISOString() }
+    const record = { class: cls, scope, quote, harness: currentHarness(env), session, time: verified.time, added: new Date(now).toISOString() }
     registry.grants.push(record)
     writeGrants(mainRoot, registry)
     return { ok: true, grant: record }
-  })
+  }, { waitMs: lockWaitMs })
 }
 
-function revoke(mainRoot, { class: cls, quote, session, all = false }, { configDir, now = Date.now() } = {}) {
+function revoke(mainRoot, { class: cls, quote, session, all = false }, { configDir, now = Date.now(), env, lockWaitMs } = {}) {
   assertClass(cls)
-  const verified = verifyQuote(session, quote, { configDir, allowNegation: true })
+  const verified = verifyQuote(session, quote, { configDir, allowNegation: true, env })
   if (!verified.ok) return { ok: false, reason: verified.reason }
   return withGrantsLock(mainRoot, () => {
     const registry = readGrants(mainRoot)
@@ -506,13 +562,13 @@ function revoke(mainRoot, { class: cls, quote, session, all = false }, { configD
     }
     writeGrants(mainRoot, { grants: kept, revoked: [...registry.revoked, revocation] })
     return { ok: true, revocation }
-  })
+  }, { waitMs: lockWaitMs })
 }
 
-function check(mainRoot, cls, { session = null, configDir } = {}) {
+function check(mainRoot, cls, { session = null, configDir, env } = {}) {
   assertClass(cls)
   const { grants } = readGrants(mainRoot)
-  const statusOf = statusReader(configDir)
+  const statusOf = statusReader(configDir, env)
   for (let i = grants.length - 1; i >= 0; i--) {
     const g = grants[i]
     if (g.class !== cls) continue
@@ -524,9 +580,9 @@ function check(mainRoot, cls, { session = null, configDir } = {}) {
   return null
 }
 
-function list(mainRoot, { configDir } = {}) {
+function list(mainRoot, { configDir, env } = {}) {
   const { grants, revoked } = readGrants(mainRoot)
-  const statusOf = statusReader(configDir)
+  const statusOf = statusReader(configDir, env)
   return { grants: grants.map((g) => ({ ...g, status: statusOf(g) })), revoked }
 }
 
@@ -716,7 +772,7 @@ function diarySkeleton(run) {
   ].join('\n')
 }
 
-function start(mainRoot, { quote, session, hours = null, usd = null } = {}, { configDir, dataDir = runDataDir(), now = Date.now() } = {}) {
+function start(mainRoot, { quote, session, hours = null, usd = null } = {}, { configDir, dataDir, now = Date.now(), env } = {}) {
   const defaults = loadCeilings()
   if (hours !== null && hours !== undefined && !isPositive(hours)) throw new Error(`invalid ceiling: ${hours}`)
   if (usd !== null && usd !== undefined && !isPositive(usd)) throw new Error(`invalid ceiling: ${usd}`)
@@ -724,11 +780,11 @@ function start(mainRoot, { quote, session, hours = null, usd = null } = {}, { co
   if (sel.ok && (!session || sel.item.run.session === session)) {
     throw new Error(`run ${sel.item.run.id} is already open`)
   }
-  const verified = verifyQuote(session, quote, { configDir })
+  const verified = verifyWith(session, quote, id => transcriptLines(id, configDir, env), { starting: true })
   if (!verified.ok) return { ok: false, reason: verified.reason }
-  const { records } = readSessionRecords(configDir, session)
+  const { records } = readSessionRecords(configDir, session, env)
   const latestStart = latestSessionRunStart(mainRoot, session)
-  if (isAetherSession(resolveDataDir(dataDir), session)) {
+  if (isAetherSession(resolveDataDir(dataDir, env), session)) {
     if (!isHeadlessTranscript(records) && !hasApprovedPlanMode(records, latestStart)) {
       return { ok: false, reason: 'interactive session requires an approved plan in plan mode (ExitPlanMode) before starting an autonomous run; present the plan in plan mode and wait for the owner to approve it before running aether-autonomy start' }
     }
@@ -766,7 +822,7 @@ function start(mainRoot, { quote, session, hours = null, usd = null } = {}, { co
   const run = {
     id: `auto-${newRunId(new Date(now))}`,
     session,
-    harness: currentHarness(),
+    harness: currentHarness(env),
     quote,
     quoteTime: verified.time,
     started: new Date(now).toISOString(),
@@ -795,12 +851,15 @@ function start(mainRoot, { quote, session, hours = null, usd = null } = {}, { co
 // between them («amplío 8 hrs», «aumenta 8 horas»), or when more, extra or additional
 // follows it («48 horas más»). «el techo es de 40 h» and «amplía a 40 h» are absolute.
 const EXTEND_WORDS = new Set([
-  'amplio', 'amplia', 'amplias', 'ampliar', 'ampliame', 'aumenta', 'aumento', 'aumentar', 'aumentame',
-  'extiende', 'extiendo', 'extender', 'extiendeme', 'extend', 'add', 'increase', 'raise', 'expand',
-  'sube', 'subir', 'suma', 'sumar', 'agrega', 'agregar',
+  'amplio', 'amplia', 'amplias', 'ampliar', 'ampliame', 'ampliale', 'amplialo', 'aumenta', 'aumento', 'aumentar', 'aumentame', 'aumentale',
+  'extiende', 'extiendo', 'extender', 'extiendeme', 'extiendelo', 'extiendela', 'extend', 'add', 'increase', 'raise', 'expand',
+  'sube', 'subir', 'subeme', 'subele', 'suma', 'sumar', 'sumame', 'sumale', 'agrega', 'agregar', 'agregame', 'agregale',
+  'anade', 'anadir', 'anademe', 'anadele', 'incrementa', 'incremento', 'incrementar', 'incrementame', 'incrementale',
 ])
 const TOTAL_PREPOSITIONS = new Set(['a', 'al', 'hasta', 'de', 'para', 'to', 'until', 'till', 'at'])
 const MORE_WORDS = new Set(['mas', 'extra', 'extras', 'adicional', 'adicionales', 'more', 'additional'])
+// «otras 8 horas», «another 8 hours»: the word right before the number asks for more of it.
+const ANOTHER_WORDS = new Set(['otras', 'otros', 'another'])
 
 // Words without accents, lowercase; a number keeps its decimal separator.
 function quoteWords(text) {
@@ -820,7 +879,7 @@ function relativeQuote(quote, amount) {
   const words = quoteWords(quote)
   return words.some((word, index) => {
     if (!/^\d/.test(word) || Number(word.replace(',', '.')) !== amount) return false
-    if (MORE_WORDS.has(words[index + 1]) || MORE_WORDS.has(words[index + 2])) return true
+    if (MORE_WORDS.has(words[index + 1]) || MORE_WORDS.has(words[index + 2]) || ANOTHER_WORDS.has(words[index - 1])) return true
     return extendsBefore(words, index)
   })
 }
@@ -833,14 +892,23 @@ function relativeQuote(quote, amount) {
 // change is appended to run.ceilingChanges with its old and new values. A relative
 // quote (R20) adds the amount to the current ceiling; a null usd stays unlimited. One
 // owner message widens each ceiling once, whatever amount is passed again (R21):
-// already-changed keys are dropped, and if none remain the result is { ok: true, unchanged: true }.
-function extend(mainRoot, { hours, usd, quote, session } = {}, { configDir, now = Date.now() } = {}) {
+// already-changed keys are dropped and named in `dropped` with the `quoteTime` that applied them, and if none remain
+// the result is { ok: true, unchanged: true, run }.
+
+// The ceilings a recorded change set: the amounts it asked for, or, for a change written before `asked` was kept, the
+// ceilings it moved.
+function askedKeys(change) {
+  if (change.asked) return Object.keys(change.asked)
+  return ['hours', 'usd'].filter((key) => (change.from || {})[key] !== (change.to || {})[key])
+}
+
+function extend(mainRoot, { hours, usd, quote, session } = {}, { configDir, now = Date.now(), env } = {}) {
   if (hours === undefined && usd === undefined) throw new Error('extend needs --hours or --usd')
   if (hours !== undefined && !isPositive(hours)) throw new Error(`invalid ceiling: ${hours}`)
   if (usd !== undefined && usd !== null && !isPositive(usd)) throw new Error(`invalid ceiling: ${usd}`)
   const sel = selectRun(mainRoot, { session })
   if (!sel.ok) return sel.code === 'no-run' ? { ok: false, reason: sel.message } : { ok: false, reason: sel.message, code: sel.code }
-  const verified = verifyQuote(session, quote, { configDir, all: true })
+  const verified = verifyQuote(session, quote, { configDir, all: true, env })
   if (!verified.ok) return { ok: false, reason: verified.reason }
   const { run, paths } = sel.item
   if (!Array.isArray(run.ceilingChanges)) run.ceilingChanges = []
@@ -852,13 +920,12 @@ function extend(mainRoot, { hours, usd, quote, session } = {}, { configDir, now 
   // from before the run started still counts: the spec, and its exam, read the owner's words wherever they are in the session.
   const quoteTime = verified.times
     .reduce((latest, time) => (!latest || Date.parse(time) >= Date.parse(latest) ? time : latest), undefined)
-  if (quoteTime === undefined) return { ok: true, unchanged: true }
-  const seenKeys = new Set(
-    run.ceilingChanges.filter((c) => c.quoteTime === quoteTime).flatMap((c) => Object.keys(c.asked || {})),
-  )
+  if (quoteTime === undefined) return { ok: true, unchanged: true, run }
+  const seenKeys = new Set(run.ceilingChanges.filter((c) => c.quoteTime === quoteTime).flatMap(askedKeys))
+  const dropped = Object.keys(asked).filter((key) => seenKeys.has(key))
   if (seenKeys.has('hours')) { hours = undefined; delete asked.hours }
   if (seenKeys.has('usd')) { usd = undefined; delete asked.usd }
-  if (Object.keys(asked).length === 0) return { ok: true, unchanged: true }
+  if (Object.keys(asked).length === 0) return { ok: true, unchanged: true, run, dropped, quoteTime }
   const from = { hours: run.ceilings.hours, usd: run.ceilings.usd }
   const addsHours = hours !== undefined && relativeQuote(quote, hours)
   const addsUsd = usd !== undefined && usd !== null && relativeQuote(quote, usd)
@@ -878,7 +945,7 @@ function extend(mainRoot, { hours, usd, quote, session } = {}, { configDir, now 
   run.ceilingChanges.push({ at: new Date(now).toISOString(), quote, quoteTime, asked, from, to })
   resumeAfterWait(run, now)
   writeJsonFile(paths.runFile, run)
-  return { ok: true, run, from, to }
+  return { ok: true, run, from, to, ...(dropped.length ? { dropped, quoteTime } : {}) }
 }
 
 const round2 = (x) => Math.round(x * 100) / 100
@@ -904,8 +971,8 @@ function lastActivity(run, paths) {
 // interval is kept in awake.json so that pausedMsOf discounts it from the hours of the run. A beat is not activity.
 const AWAKE_BEAT_MS = 60 * 1000
 const AWAKE_GAP_MS = 10 * 60 * 1000
-// Entre dos marcas de trabajo se toleran más de diez minutos de silencio del Lead (#394).
-// Un intervalo largo sin actividad, incluso en mitad de un swarm, sigue siendo una pausa (#357).
+// Between two marks of work, more than ten minutes of silence of the Lead are tolerated (#394).
+// A long stretch with no activity, even in the middle of a swarm, is still a pause (#357).
 const WORK_GAP_MS = 60 * 60 * 1000
 
 function workedGaps(mainRoot, run, dataDir, last, now) {
@@ -918,8 +985,8 @@ function workedGaps(mainRoot, run, dataDir, last, now) {
     if (sessions.has(entry.session) && (isLaunch(entry) || entry.kind === 'result')) credit(entry.time)
   }
 
-  // Un cierre puede retirar el árbol mientras lo leemos. No seguir enlaces ni contar la
-  // contabilidad de un delegado como actividad del swarm: para eso está el registro anterior.
+  // A close can remove the tree while it is read. Links are not followed, and a delegate's bookkeeping is not swarm
+  // activity: the delegate log above covers it.
   function entries(dir) {
     try { return fs.readdirSync(dir, { withFileTypes: true }) } catch { return [] }
   }
@@ -928,7 +995,7 @@ function workedGaps(mainRoot, run, dataDir, last, now) {
       const file = path.join(dir, entry.name)
       if (entry.isDirectory()) visit(file)
       else if (entry.isFile()) {
-        try { credit(fs.statSync(file).mtimeMs) } catch { /* el archivo ya se retiró */ }
+        try { credit(fs.statSync(file).mtimeMs) } catch { /* the file is already gone */ }
       }
     }
   }
@@ -982,11 +1049,13 @@ function readAwake(paths) {
 
 // The suspensions of a run as read at `now` (spec 056 R2, issue #357): the closed gaps in awake.json, plus
 // a provisional [last, now] while `staleSince` is within 2 * AWAKE_BEAT_MS of first being noticed after waking.
-function awakeGapsAt(paths, now = Date.now(), mainRoot, run, dataDir) {
+// Without the repository the provisional gap cannot be checked for swarm work, so its time stays counted.
+function awakeGapsAt(paths, { now, mainRoot, run, dataDir }) {
   const awake = readAwake(paths)
   if (!awake) return []
   const gaps = awake.gaps.slice()
   if (
+    mainRoot &&
     now - awake.last > AWAKE_GAP_MS &&
     Number.isFinite(awake.staleSince) &&
     awake.staleSince > awake.last &&
@@ -1011,12 +1080,12 @@ function noteStaleAwake(paths, now) {
 // Records a beat of `session` for its open run (R2). The first beat writes { last, gaps: [] }; a beat more than
 // AWAKE_GAP_MS after the last one also records the gap [last, now], even when the last beat came from an earlier
 // session of the run (the closed time between sessions is discounted too, plan question 8a).
-function recordBeat(mainRoot, session, now, { dataDir = runDataDir() } = {}) {
+function recordBeat(mainRoot, session, now, { dataDir, env } = {}) {
   const own = openRuns(mainRoot).find((item) => item.run.session === session)
   if (!own) return { beat: false }
   const { run, paths } = own
   const awake = readAwake(paths) || { last: now, gaps: [] }
-  if (now - awake.last > AWAKE_GAP_MS) awake.gaps.push(...workedGaps(mainRoot, run, dataDir, awake.last, now))
+  if (now - awake.last > AWAKE_GAP_MS) awake.gaps.push(...workedGaps(mainRoot, run, resolveDataDir(dataDir, env), awake.last, now))
   awake.last = now
   delete awake.staleSince
   writeJsonFile(awakeFileOf(paths), awake)
@@ -1059,17 +1128,25 @@ function lastPauseOf(run) {
 }
 
 // The run's first command after the wait of its last pause ends that pause (R31): the wait is over
-// once resumeAt has passed. Returns true when it ended a pause.
-function resumeAfterWait(run, now) {
+// once resumeAt has passed. `by` is 'command' for that, 'owner' for the owner's own resume (brakeSettings tells them
+// apart). Returns true when it ended a pause.
+function resumeAfterWait(run, now, by = 'command') {
   const last = lastPauseOf(run)
   if (!last || last.resumed !== null || Date.parse(last.resumeAt) > now) return false
   last.resumed = new Date(now).toISOString()
+  last.resumedBy = by
   return true
 }
 
-// A continuation ends the pause only once its resumeAt has passed, so the clock and the gate agree (R31).
+// A continuation ends the pause only once its resumeAt has passed, so the clock and the gate agree (R31). A pause a
+// command already ended keeps its time and becomes the owner's resume.
 function resumeByOwner(run, iso) {
-  return resumeAfterWait(run, Date.parse(iso))
+  const last = lastPauseOf(run)
+  if (last && last.resumedBy === 'command') {
+    last.resumedBy = 'owner'
+    return true
+  }
+  return resumeAfterWait(run, Date.parse(iso), 'owner')
 }
 
 function mergeWindows(intervals) {
@@ -1099,35 +1176,58 @@ function recordTime(record) {
   return NaN
 }
 
-// Swarm runs of `mainRoot` whose latest record in runs.jsonl (by record time across all install
-// files) is `abandoned` and whose run folder shows no activity after `sweptAt` (other than
-// `saved.json`), mapped to their `sweptAt` timestamp in ms (or NaN when absent/invalid).
-function abandonedRuns(mainRoot, dataDir = null) {
-  const latest = new Map()
-  for (const install of sharedReadDirs(process.env, dataDir || null)) {
+// The runs.jsonl directories for a caller that holds `dataDir` in `env`: the default data directory of that
+// environment also reads its shared directory, where finalize writes by default (#384); another one reads its own
+// installs only.
+function recordDirs(dataDir, env) {
+  const explicit = dataDir && path.resolve(dataDir) !== path.resolve(runDataDir(env)) ? dataDir : null
+  return sharedReadDirs(env, explicit)
+}
+
+// The records of every runs.jsonl of those directories. A file that exists and cannot be read makes the read
+// incomplete; a line that is not a JSON object is skipped.
+function readRunRecords(dataDir, env) {
+  const records = []
+  let complete = true
+  for (const install of recordDirs(dataDir, env)) {
     let text
     try {
       text = fs.readFileSync(path.join(install, 'runs.jsonl'), 'utf8')
-    } catch {
+    } catch (error) {
+      if (error.code !== 'ENOENT' && error.code !== 'ENOTDIR') complete = false
       continue
     }
     for (const line of text.split('\n')) {
       if (!line.trim()) continue
-      let record
       try {
-        record = JSON.parse(line)
+        const record = JSON.parse(line)
+        if (isObject(record)) records.push(record)
       } catch {
-        continue
+        // A line that is not JSON is skipped.
       }
-      if (!record || !isRunId(record.runId)) continue
-      if (record.repo && record.repo !== mainRoot) continue
-      const time = recordTime(record)
-      const prev = latest.get(record.runId)
-      // Identical finite timestamps let the record read later win (`time >= prev.time`); a record with no readable time
-      // never displaces one with a finite timestamp. Neither case is produced by real writers today.
-      const newer = !prev || (Number.isFinite(time) ? (!Number.isFinite(prev.time) || time >= prev.time) : !Number.isFinite(prev.time))
-      if (newer) latest.set(record.runId, { status: record.status, time, sweptAt: Date.parse(record.sweptAt) })
     }
+  }
+  return { records, complete }
+}
+
+// Swarm runs of `mainRoot` whose latest record in runs.jsonl (by record time across all install
+// files) is `abandoned` and whose run folder shows no activity after `sweptAt` (other than
+// `saved.json`), mapped to their `sweptAt` timestamp in ms (or NaN when absent/invalid).
+function abandonedRuns(mainRoot, dataDir = null, env = process.env) {
+  return abandonedAmong(mainRoot, readRunRecords(dataDir, env).records)
+}
+
+function abandonedAmong(mainRoot, records) {
+  const latest = new Map()
+  for (const record of records) {
+    if (!isRunId(record.runId)) continue
+    if (record.repo && record.repo !== mainRoot) continue
+    const time = recordTime(record)
+    const prev = latest.get(record.runId)
+    // Identical finite timestamps let the record read later win (`time >= prev.time`); a record with no readable time
+    // never displaces one with a finite timestamp. Neither case is produced by real writers today.
+    const newer = !prev || (Number.isFinite(time) ? (!Number.isFinite(prev.time) || time >= prev.time) : !Number.isFinite(prev.time))
+    if (newer) latest.set(record.runId, { status: record.status, time, sweptAt: Date.parse(record.sweptAt) })
   }
   const abandoned = new Map()
   for (const [id, entry] of latest) {
@@ -1234,8 +1334,9 @@ function delegateAttemptEnd(dir, id, start, windows, dataDir, briefCache = new M
 // ended (issue 191). Each one's figure is the lanes total of aether-report --run, read now from the usage meter and the
 // lane logs, or from its record in runs.jsonl once it is finalized; the larger reading counts when both exist. A run
 // with no readable figure is named in `unreadable` and counts as 0. Overlapping windows deduplicate native requests
-// (issue 252); a run the union cannot place keeps its standalone figure.
-function swarmSpend(mainRoot, run, { dataDir, now }) {
+// (issue 252); a run the union cannot place keeps its standalone figure. `incomplete` says a runs.jsonl of `env` could
+// not be read.
+function swarmSpend(mainRoot, run, { dataDir, now, env }) {
   const from = Date.parse(run.started)
   const until = run.ended ? Date.parse(run.ended) : Infinity
   const inWindow = (start) => Number.isFinite(start) && start >= from && start < until
@@ -1246,24 +1347,26 @@ function swarmSpend(mainRoot, run, { dataDir, now }) {
     !launchSession ||
     sessions.has(launchSession) ||
     (Number.isFinite(unattributedBefore) && Number.isFinite(startedAt) && startedAt <= unattributedBefore)
-  // El bin ya resolvió la ruta de telemetría. Cuando es la del entorno, leer los registros
-  // con ese mismo entorno: finalize escribe por defecto en el directorio compartido (#384).
-  const recordsDir = dataDir === runDataDir() ? null : dataDir
-  const abandoned = abandonedRuns(mainRoot, recordsDir)
+  const { records, complete: recordsComplete } = readRunRecords(dataDir, env)
+  const abandoned = abandonedAmong(mainRoot, records)
   const delegateWindows = delegateAttemptWindows(dataDir)
   const briefCache = new Map()
   const runsInfo = new Map()
   const failed = new Set()
   const keep = (id, rep, launchSession = null) => {
-    const totalUsd = rep && rep.lanes && rep.lanes.totals && rep.lanes.totals.run && rep.lanes.totals.run.totalUsd
+    let totalUsd = rep && rep.lanes && rep.lanes.totals && rep.lanes.totals.run && rep.lanes.totals.run.totalUsd
     if (typeof totalUsd !== 'number' || !Number.isFinite(totalUsd)) return
+    const lanesUsd = rep.lanes.totals.run.lanesUsd || 0
+    // A window match is a clue for a human. Never charge another session's
+    // native requests to the owner's ceiling just because it ran concurrently.
+    const inferred = rep.usage?.inferred === true
+    if (inferred) totalUsd = lanesUsd
     const prev = runsInfo.get(id)
-    if (!prev || totalUsd >= prev.totalUsd) {
-      const lanesUsd = (rep.lanes && rep.lanes.totals && rep.lanes.totals.run && rep.lanes.totals.run.lanesUsd) || 0
+    if (!prev || (prev.inferred && !inferred) || (prev.inferred === inferred && totalUsd >= prev.totalUsd)) {
       const start = Date.parse(rep.speed && rep.speed.run && rep.speed.run.start)
       const end = Date.parse(rep.speed && rep.speed.run && rep.speed.run.end)
       const session = launchSession || (rep.usage && rep.usage.session) || null
-      runsInfo.set(id, { id, totalUsd, lanesUsd, start, end, session })
+      runsInfo.set(id, { id, totalUsd, lanesUsd, start, end, session, inferred })
     }
   }
   let ids = []
@@ -1304,24 +1407,24 @@ function swarmSpend(mainRoot, run, { dataDir, now }) {
       let rep
       if (launchSession) {
         try {
-          rep = reportRun(mainRoot, id, { tests: false, dataDir, now: reportNow, session: launchSession })
+          rep = reportRun(mainRoot, id, { tests: false, dataDir, now: reportNow, session: launchSession, env })
         } catch (err) {
           if (err && typeof err.message === 'string' && err.message.startsWith('usage session ')) {
-            rep = reportRun(mainRoot, id, { tests: false, dataDir, now: reportNow })
+            rep = reportRun(mainRoot, id, { tests: false, dataDir, now: reportNow, env })
           } else {
             throw err
           }
         }
       } else {
-        rep = reportRun(mainRoot, id, { tests: false, dataDir, now: reportNow })
+        rep = reportRun(mainRoot, id, { tests: false, dataDir, now: reportNow, env })
       }
       keep(id, rep, launchSession)
     } catch {
       failed.add(id)
     }
   }
-  for (const record of finalizedRecords(recordsDir)) {
-    if (record.repo !== mainRoot || !isRunId(record.runId)) continue
+  for (const record of records) {
+    if (record.status !== 'finalized' || record.repo !== mainRoot || !isRunId(record.runId)) continue
     // The session that launched the swarm (spec 041 C4): record.launchSession when the record keeps it apart from
     // the report's session (spec 054 R33), else the record's session.
     const launchSession =
@@ -1371,7 +1474,7 @@ function swarmSpend(mainRoot, run, { dataDir, now }) {
         const covered = new Set()
         for (const sessionId of sessionIds) {
           const usage = sessions.get(sessionId)
-          const sessionRuns = [...runsInfo.values()].filter((r) => r.session === sessionId || (!r.session && sessionId === run.session))
+          const sessionRuns = [...runsInfo.values()].filter((r) => !r.inferred && (r.session === sessionId || (!r.session && sessionId === run.session)))
           for (const r of sessionRuns) covered.add(r.id)
           if (usage && Array.isArray(usage.entries)) {
             const sessionWindows = sessionRuns
@@ -1438,68 +1541,123 @@ function swarmSpend(mainRoot, run, { dataDir, now }) {
     runs: [...runsInfo.keys()].sort().map((id) => ({ run: id, usd: round2(runsInfo.get(id).totalUsd) })),
     unreadable: [...new Set([...unreadable, ...estimated])].sort(),
     totalUsd,
-    // The windows whose requests the swarm figures count (each run's own window, R32): the Lead's requests in them
-    // are already in those figures, so the Lead's measured spend leaves them out.
-    windows: [...runsInfo.values()].filter((r) => Number.isFinite(r.start) && Number.isFinite(r.end)).map((r) => [r.start, r.end]),
+    // Deduplicate only the session whose native requests the swarm actually
+    // counts. An inferred figure contains lanes alone, even on a handover.
+    windows: [...runsInfo.values()].filter((r) => !r.inferred && Number.isFinite(r.start) && Number.isFinite(r.end))
+      .map((r) => ({ session: r.session, start: r.start, end: r.end })),
+    incomplete: !recordsComplete || [...runsInfo.values()].some((info) => info.inferred),
   }
+}
+
+// The recorded spend entries that hold a figure. Another one, from a file edited by hand, would turn the total into
+// NaN and lift the dollar ceiling, so it is left out and makes the figure incomplete.
+function spendEntries(run) {
+  return run.spend.filter((entry) => isObject(entry) && Number.isFinite(entry.usd) && entry.usd >= 0)
 }
 
 // The spend of the open run in USD, split (R32): the seats, which are each recorded figure except that a swarm run's
 // own figure is read here and the larger of it and its recorded figure counts once (issue 191), and the Lead, which is
 // the larger of its measured figure and any recorded under the `lead` source, so it is never counted twice. Overlapping
 // swarm runs deduplicate native requests (issue 252).
-function spendSplitOf(run, swarms, dedupedSwarmUsd, leadMeasuredUsd) {
+function spendSplitOf(entries, swarms, dedupedSwarmUsd, leadMeasuredUsd) {
   const counted = new Map(swarms.runs.map((entry) => [entry.run, entry.usd]))
   let seats = 0
-  for (const entry of run.spend) if (entry.source !== LEAD_SOURCE && !counted.has(entry.source)) seats += entry.usd
+  for (const entry of entries) if (entry.source !== LEAD_SOURCE && !counted.has(entry.source)) seats += entry.usd
   if (dedupedSwarmUsd === null || counted.size <= 1) {
     for (const [id, usd] of counted) {
-      const recorded = run.spend.filter((entry) => entry.source === id).map((entry) => entry.usd)
+      const recorded = entries.filter((entry) => entry.source === id).map((entry) => entry.usd)
       seats += Math.max(usd, ...recorded)
     }
   } else {
     seats += dedupedSwarmUsd
     for (const [id, usd] of counted) {
-      const recorded = run.spend.filter((entry) => entry.source === id).map((entry) => entry.usd)
+      const recorded = entries.filter((entry) => entry.source === id).map((entry) => entry.usd)
       const maxRecorded = Math.max(0, ...recorded)
       if (maxRecorded > usd) {
         seats += maxRecorded - usd
       }
     }
   }
-  const recordedLead = run.spend.filter((entry) => entry.source === LEAD_SOURCE).map((entry) => entry.usd)
+  const recordedLead = entries.filter((entry) => entry.source === LEAD_SOURCE).map((entry) => entry.usd)
   const lead = Math.max(0, leadMeasuredUsd, ...recordedLead)
   return { seats: round2(seats), lead: round2(lead), spent: round2(seats + lead) }
 }
 
+// Give every session only the intervals during which it held the run, even
+// when the first session resumes it later. Older runs lack handover times,
+// so their earlier sessions retain the legacy interval and an uncertainty flag.
+function leadWindows(run, from, end) {
+  const previous = Array.isArray(run.previousSessions) ? run.previousSessions : []
+  const records = Array.isArray(run.handovers) ? run.handovers : []
+  // Handovers were first stored in 1.1.2. Treat a legacy prefix as
+  // unpartitioned and keep later intervals exact.
+  const offset = previous.length - records.length
+  const times = records.map((entry) => Date.parse(entry?.at))
+  const valid = offset >= 0 && times.every((time, index) =>
+    Number.isFinite(time) && time >= (index ? times[index - 1] : from) &&
+    records[index]?.session === previous[index + offset])
+  if (!valid) return { windows: [...runSessions(run)].map((session) => ({ session, from, to: end })), incomplete: true }
+  const windows = []
+  let start = from
+  for (let i = 0; i < records.length && start <= end; i++) {
+    const at = times[i]
+    windows.push({ session: records[i].session, from: start, to: Math.min(at, end) })
+    start = at + 1
+  }
+  if (run.session && start <= end) windows.push({ session: run.session, from: start, to: end })
+  // Only the first measured interval could already include this legacy
+  // prefix. Returning to a legacy session later leaves that prefix uncovered.
+  for (const session of new Set(previous.slice(0, offset))) {
+    if (session && session !== windows[0]?.session) windows.push({ session, from, to: Math.min(times[0] ?? end, end) })
+  }
+  return { windows, incomplete: offset > 0 || !run.session || Boolean(run.unattributedBefore) }
+}
+
 // The Lead's measured spend of the run (R32): the list-price figure of the requests the Lead made in the run's
 // sessions (current and previous) from the start of the run to its end, or to now while it is open, outside the
-// windows of the swarm runs (their figures already hold the requests of their windows). No session, no figure.
-function leadMeasuredUsd(run, dataDir, now, swarmWindows) {
-  const sessions = runSessions(run)
-  if (!sessions.size) return 0
-  const from = Date.parse(run.started)
-  const to = run.ended ? Date.parse(run.ended) : now
-  let total = 0
-  for (const session of sessions) {
-    total += leadSpendIn(dataDir, session, { from, to, covered: swarmWindows })
+// windows of the swarm runs (their figures already hold the requests of their windows). A previous session counts up
+// to its handover only. No session, no figure. A reading that fails or has a gap makes the figure incomplete and never
+// throws, so status, the gates and the close keep working.
+function leadMeasured(run, dataDir, now, swarmWindows) {
+  const from = Math.max(Date.parse(run.started), Date.parse(run.unattributedBefore) || 0)
+  const end = run.ended ? Date.parse(run.ended) : now
+  let usd = 0
+  let { windows, incomplete } = leadWindows(run, from, end)
+  for (const { session, from: start, to } of windows) {
+    if (to < start) continue
+    try {
+      const covered = swarmWindows.filter((w) => !w.session || w.session === session).map((w) => [w.start, w.end])
+      const reading = leadSpendReading(dataDir, session, { from: start, to, covered })
+      usd += reading.usd
+      if (!reading.complete) incomplete = true
+    } catch {
+      incomplete = true
+    }
   }
-  return total
+  return { usd, incomplete }
 }
 
-// The split of the spend of the run at `now` (see spendSplitOf), with the swarm runs it counted.
-function spendOfRun(run, now, { mainRoot = null, dataDir = runDataDir() } = {}) {
-  const swarmData = mainRoot ? swarmSpend(mainRoot, run, { dataDir, now }) : { runs: [], unreadable: [], totalUsd: 0, windows: [] }
+// The split of the spend of the run at `now` (see spendSplitOf), with the swarm runs it counted. `incomplete` says the
+// figure is not exact: some record could not be read, holds no price or could not be deduplicated.
+function spendOfRun(run, now, { mainRoot = null, dataDir, env = process.env }) {
+  const swarmData = mainRoot
+    ? swarmSpend(mainRoot, run, { dataDir, now, env })
+    : { runs: [], unreadable: [], totalUsd: 0, windows: [], incomplete: false }
   const swarms = { runs: swarmData.runs, unreadable: swarmData.unreadable }
-  return { swarms, ...spendSplitOf(run, swarms, swarmData.totalUsd, leadMeasuredUsd(run, dataDir, now, swarmData.windows)) }
+  const lead = leadMeasured(run, dataDir, now, swarmData.windows)
+  const entries = spendEntries(run)
+  const incomplete = swarmData.incomplete || swarms.unreadable.length > 0 || lead.incomplete || entries.length < run.spend.length
+  return { swarms, incomplete, ...spendSplitOf(entries, swarms, swarmData.totalUsd, lead.usd) }
 }
 
-function statusOfRun(run, paths, now, { mainRoot = null, dataDir = runDataDir() } = {}) {
+// `split` is a figure of spendOfRun already computed for the same moment (the close computes it once).
+function statusOfRun(run, paths, now, { mainRoot = null, dataDir, env = process.env, split = null } = {}) {
   ensureBrakeFields(run)
-  const pausedMs = pausedMsOf(run, now, awakeGapsAt(paths, now, mainRoot, run, dataDir))
+  const data = resolveDataDir(dataDir, env)
+  const pausedMs = pausedMsOf(run, now, awakeGapsAt(paths, { now, mainRoot, run, dataDir: data }))
   const elapsed = round2((now - Date.parse(run.started) - pausedMs) / 3600000)
   const paused = round2(pausedMs / 3600000)
-  const { swarms, spent } = spendOfRun(run, now, { mainRoot, dataDir })
+  const { swarms, spent, incomplete } = split || spendOfRun(run, now, { mainRoot, dataDir: data, env })
   const idleMinutes = Math.max(0, Math.floor((now - lastActivity(run, paths)) / 60000))
   const quotaPaused = !run.brakeOff && run.quotaPauses.some((pause) => Date.parse(pause.resumeAt) > now)
   let stop = null
@@ -1515,7 +1673,7 @@ function statusOfRun(run, paths, now, { mainRoot = null, dataDir = runDataDir() 
     session: run.session,
     started: run.started,
     hours: { elapsed, ceiling: run.ceilings.hours, paused },
-    usd: { spent, ceiling: run.ceilings.usd },
+    usd: { spent, ceiling: run.ceilings.usd, ...(incomplete ? { incomplete: true } : {}) },
     swarms,
     idleMinutes,
     idle: now - lastActivity(run, paths) >= IDLE_MS,
@@ -1532,19 +1690,18 @@ function statusOfRun(run, paths, now, { mainRoot = null, dataDir = runDataDir() 
 
 // The status of a run. With `settle` it ends the pause whose resumeAt has passed and writes run.json (the run's own
 // command does that); without it, it only reads, so a reader such as the progress line never ends a pause.
-function readStatus(mainRoot, { now = Date.now(), dataDir = runDataDir(), session = null, id = null } = {}, { settle }) {
+function readStatus(mainRoot, { now = Date.now(), dataDir, session = null, id = null, env = process.env } = {}, { settle }) {
   const sel = selectRun(mainRoot, { session, id })
-  const resolvedDataDir = resolveDataDir(dataDir)
   if (sel.ok) {
     const ownRun = id === null || id === undefined || (session && sel.item.run.session === session)
     if (settle && ownRun && resumeAfterWait(sel.item.run, now)) writeJsonFile(sel.item.paths.runFile, sel.item.run)
     if (settle && session && sel.item.run.session === session) noteStaleAwake(sel.item.paths, now)
-    return statusOfRun(sel.item.run, sel.item.paths, now, { mainRoot, dataDir: resolvedDataDir })
+    return statusOfRun(sel.item.run, sel.item.paths, now, { mainRoot, dataDir, env })
   }
   if (sel.code === 'no-run' || sel.code === 'not-open') return { open: false }
   if (sel.code === 'unknown-id') throw new Error(sel.message)
   if (sel.code === 'foreign' && sel.item) {
-    return { ...statusOfRun(sel.item.run, sel.item.paths, now, { mainRoot, dataDir: resolvedDataDir }), foreign: true }
+    return { ...statusOfRun(sel.item.run, sel.item.paths, now, { mainRoot, dataDir, env }), foreign: true }
   }
   return { open: true, selected: false, code: sel.code, runs: sel.runs, message: sel.message }
 }
@@ -1558,8 +1715,8 @@ function statusPeek(mainRoot, opts = {}) {
   return readStatus(mainRoot, opts, { settle: false })
 }
 
-function launchRefusal(cwd, { session = null, dataDir = runDataDir(), now = Date.now() } = {}) {
-  const resolvedDataDir = resolveDataDir(dataDir)
+function launchRefusal(cwd, { session = null, dataDir, now = Date.now(), env = process.env } = {}) {
+  const resolvedDataDir = resolveDataDir(dataDir, env)
   if (!isAetherSession(resolvedDataDir, session)) return null
   let mainRoot
   try {
@@ -1578,7 +1735,7 @@ function launchRefusal(cwd, { session = null, dataDir = runDataDir(), now = Date
     if (!sel.ok) return null
     if (resumeAfterWait(sel.item.run, now)) writeJsonFile(sel.item.paths.runFile, sel.item.run)
     if (session && sel.item.run.session === session) noteStaleAwake(sel.item.paths, now)
-    st = statusOfRun(sel.item.run, sel.item.paths, now, { mainRoot, dataDir: resolvedDataDir })
+    st = statusOfRun(sel.item.run, sel.item.paths, now, { mainRoot, dataDir: resolvedDataDir, env })
     if (!st.open || !st.stop) return null
     others = st.stop === 'quota' ? runsFor(mainRoot, session).others : null
   } catch (error) {
@@ -1587,7 +1744,14 @@ function launchRefusal(cwd, { session = null, dataDir = runDataDir(), now = Date
     return { stop: 'unreadable', id: null, message: `a run's state could not be read (${error.message}); set it aside with: aether-autonomy quarantine run ${badId}` }
   }
   let message
-  if (st.stop === 'time') message = `autonomous run ${st.id} reached its time ceiling (${st.hours.elapsed}h / ${st.hours.ceiling}h); close it with: aether-autonomy end --outcome ceiling`
+  if (st.stop === 'time') {
+    const awake = readAwake(runPaths(mainRoot, st.id))
+    const stale = awake && awake.staleSince > awake.last && now - awake.staleSince > 2 * AWAKE_BEAT_MS
+    message = `autonomous run ${st.id} reached its time ceiling (${st.hours.elapsed}h / ${st.hours.ceiling}h)`
+    message += stale
+      ? '. The heartbeat is overdue. Start nothing. Check aether-autonomy status after the next beat to confirm the ceiling before closing.'
+      : '; close it with: aether-autonomy end --outcome ceiling'
+  }
   else if (st.stop === 'cost') message = `autonomous run ${st.id} reached its spend ceiling ($${st.usd.spent} / $${st.usd.ceiling}); close it with: aether-autonomy end --outcome ceiling`
   else if (st.stop === 'quota') {
     const endClause = others.length
@@ -1599,7 +1763,7 @@ function launchRefusal(cwd, { session = null, dataDir = runDataDir(), now = Date
   return { stop: st.stop, id: st.id, hours: st.hours, usd: st.usd, quota: st.quota, message }
 }
 
-function spend(mainRoot, usd, source, { now = Date.now(), dataDir = runDataDir(), session = null } = {}) {
+function spend(mainRoot, usd, source, { now = Date.now(), dataDir, session = null, env = process.env } = {}) {
   if (typeof usd !== 'number' || !Number.isFinite(usd) || usd < 0) throw new Error(`invalid spend: ${usd}`)
   if (typeof source !== 'string' || source === '') throw new Error('a spend needs a source')
   const sel = selectRun(mainRoot, { session })
@@ -1611,27 +1775,28 @@ function spend(mainRoot, usd, source, { now = Date.now(), dataDir = runDataDir()
   else run.spend[index] = entry
   resumeAfterWait(run, now)
   writeJsonFile(paths.runFile, run)
-  return statusOfRun(run, paths, now, { mainRoot, dataDir: resolveDataDir(dataDir) })
+  return statusOfRun(run, paths, now, { mainRoot, dataDir, env })
 }
 
 // Closing the run records its spend split and, for a `ceiling` outcome, the ceiling that cut it (R32), in run.json
 // (spendTotals, stop) and in the diary. `stop` is 'hours' or 'usd' when the run was over that ceiling at the close.
-function end(mainRoot, outcome, { now = Date.now(), session = null, id = null, dataDir = runDataDir() } = {}) {
+// A figure that is not exact is marked `incomplete`; an unreadable record never stops the close.
+function end(mainRoot, outcome, { now = Date.now(), session = null, id = null, dataDir, env = process.env } = {}) {
   assertOutcome(outcome)
   const sel = selectRun(mainRoot, { session, id })
   if (!sel.ok) throw new Error(sel.message)
   const { run, paths } = sel.item
   resumeAfterWait(run, now)
-  const resolvedDataDir = resolveDataDir(dataDir)
-  const st = statusOfRun(run, paths, now, { mainRoot, dataDir: resolvedDataDir })
-  const split = spendOfRun(run, now, { mainRoot, dataDir: resolvedDataDir })
+  const data = resolveDataDir(dataDir, env)
+  const split = spendOfRun(run, now, { mainRoot, dataDir: data, env })
+  const st = statusOfRun(run, paths, now, { mainRoot, dataDir: data, env, split })
   const cut = st.stop === 'time' ? 'hours' : st.stop === 'cost' ? 'usd' : null
   run.ended = new Date(now).toISOString()
   // A pause still open at the close ends with the run (finding 4, review 2): its wait is bounded by the close,
   // not by the moment someone reads the report.
   for (const pause of run.quotaPauses || []) if (pause && typeof pause === 'object' && pause.resumed === null) pause.resumed = run.ended
   run.outcome = outcome
-  run.spendTotals = { seats: split.seats, lead: split.lead }
+  run.spendTotals = { seats: split.seats, lead: split.lead, ...(split.incomplete ? { incomplete: true } : {}) }
   run.stop = outcome === 'ceiling' ? cut : null
   if (outcome === 'ceiling') fs.appendFileSync(paths.diary, ceilingDiaryLine(run.ended, st, split, cut))
   writeJsonFile(paths.runFile, run)
@@ -1642,12 +1807,12 @@ function end(mainRoot, outcome, { now = Date.now(), session = null, id = null, d
 function ceilingDiaryLine(iso, st, split, cut) {
   const head = `\n## Fin ${iso}\n\n- Terminó en ceiling`
   if (cut === 'hours') return `${head} por tope de horas (${st.hours.elapsed} h de ${st.hours.ceiling} h).\n`
-  if (cut === 'usd') return `${head} por tope de dólares (US$ ${split.spent} de US$ ${st.usd.ceiling}; Lead US$ ${split.lead}, asientos US$ ${split.seats}).\n`
+  if (cut === 'usd') return `${head} por tope de dólares (US$ ${split.spent} de US$ ${st.usd.ceiling}; Lead US$ ${split.lead}, asientos US$ ${split.seats}${split.incomplete ? '; cifra incompleta' : ''}).\n`
   return `${head} sin tope alcanzado al cerrar.\n`
 }
 
 // Hands an open run to a new session after a restart without reading a transcript or asking for a quote.
-function continueRun(mainRoot, id, { session = null, now = Date.now(), dataDir = runDataDir() } = {}) {
+function continueRun(mainRoot, id, { session = null, now = Date.now(), dataDir, env = process.env } = {}) {
   if (!session) {
     return { ok: false, reason: 'continue needs the session id of the caller; pass --session <id> or set CLAUDE_CODE_SESSION_ID' }
   }
@@ -1667,11 +1832,13 @@ function continueRun(mainRoot, id, { session = null, now = Date.now(), dataDir =
   const prev = Array.isArray(run.previousSessions) ? run.previousSessions : []
   run.previousSessions = from ? [...prev, from] : [...prev]
   run.session = session
+  // When each earlier session stopped holding the run: its Lead's spend counts up to there only.
+  if (from) run.handovers = [...(Array.isArray(run.handovers) ? run.handovers : []), { session: from, at: iso }]
   if (!from && !run.unattributedBefore) run.unattributedBefore = iso
   resumeByOwner(run, iso)
   writeJsonFile(paths.runFile, run)
   // The closed time since the last beat of the old session is a suspension or a wait between sessions: discount it now.
-  recordBeat(mainRoot, session, now, { dataDir })
+  recordBeat(mainRoot, session, now, { dataDir, env })
   fs.appendFileSync(
     paths.diary,
     `\n## Continuación ${iso}\n\n- La corrida pasa de la sesión ${from || 'sin sesión'} a la sesión ${session}.\n`,
@@ -1679,8 +1846,8 @@ function continueRun(mainRoot, id, { session = null, now = Date.now(), dataDir =
   return { ok: true, run, from }
 }
 
-function resolveDataDir(dataDir) {
-  return dataDir === undefined || dataDir === null ? runDataDir() : dataDir
+function resolveDataDir(dataDir, env = process.env) {
+  return dataDir === undefined || dataDir === null ? runDataDir(env) : dataDir
 }
 
 function quotaStateFile(dataDir) {
@@ -1700,8 +1867,27 @@ function readNotified(dataDir) {
   }
 }
 
-function writeNotified(dataDir, kind, resetsAt, now) {
-  const next = { ...readNotified(dataDir), [kind]: resetsAt, updatedAt: new Date(now).toISOString() }
+// How each window's last warning fared, { resetsAt, sent, reason } by kind.
+function readNotices(dataDir) {
+  try {
+    const value = JSON.parse(fs.readFileSync(quotaStateFile(dataDir), 'utf8'))
+    return isObject(value) && isObject(value.notices) ? value.notices : {}
+  } catch {
+    return {}
+  }
+}
+
+// A pause recorded after its window was already warned about arrives as a bare 'sent': the warning's own outcome
+// (on screen, or not sent and why) is the true one, so it is kept.
+function settledNotice(dataDir, kind, resetsAt, notice) {
+  const earlier = readNotices(dataDir)[kind]
+  if (!notice.sent || notice.reason !== null || !isObject(earlier) || earlier.resetsAt !== resetsAt) return notice
+  return normalizeNotify(earlier)
+}
+
+function writeNotified(dataDir, kind, resetsAt, now, notice) {
+  const notices = { ...readNotices(dataDir), [kind]: { resetsAt, sent: notice.sent, reason: notice.reason } }
+  const next = { ...readNotified(dataDir), [kind]: resetsAt, notices, updatedAt: new Date(now).toISOString() }
   writeJsonFile(quotaStateFile(dataDir), next)
 }
 
@@ -1729,8 +1915,8 @@ function activePause(run, now) {
   return null
 }
 
-function brakeSettings(mainRoot, { session = null, now = Date.now(), dataDir } = {}) {
-  const dir = resolveDataDir(dataDir)
+function brakeSettings(mainRoot, { session = null, now = Date.now(), dataDir, env } = {}) {
+  const dir = resolveDataDir(dataDir, env)
   const fromFile = session ? readBrakeSettings(dir, session) : null
   const { threshold, push } = fromFile || { threshold: 95, push: false }
   const open = openRuns(mainRoot)
@@ -1754,7 +1940,9 @@ function brakeSettings(mainRoot, { session = null, now = Date.now(), dataDir } =
     openRun: run ? run.id : null,
     brakeOff: Boolean(run && run.brakeOff),
     paused,
-    lastPause: last ? { resumeAt: last.resumeAt, resumed: last.resumed ?? null } : null,
+    // The mod's hourly check of a full window stops once the pause reads as resumed. A plain command after the reset
+    // ends the pause for the hours (R31) but says nothing about the window, so only another resume reads as one.
+    lastPause: last ? { resumeAt: last.resumeAt, resumed: last.resumedBy === 'command' ? null : last.resumed ?? null } : null,
     notified: readNotified(dir),
   }
 }
@@ -1797,17 +1985,17 @@ function summarizeCrossing(res) {
   return entry
 }
 
-function recordCrossing(mainRoot, { kind, percentUsed, resetsAt, threshold, notify = { sent: false, reason: 'not-reported' } } = {}, { now = Date.now(), dataDir, session = null } = {}) {
+function recordCrossing(mainRoot, { kind, percentUsed, resetsAt, threshold, notify = { sent: false, reason: 'not-reported' } } = {}, { now = Date.now(), dataDir, session = null, env } = {}) {
   if (!WINDOW_KINDS.includes(kind)) throw new Error(`unknown window kind: ${kind}`)
   if (typeof percentUsed !== 'number' || !Number.isFinite(percentUsed) || percentUsed < 0) throw new Error(`invalid percent: ${percentUsed}`)
   if (typeof resetsAt !== 'string' || !Number.isFinite(Date.parse(resetsAt))) throw new Error(`invalid resetsAt: ${resetsAt}`)
   if (typeof threshold !== 'number' || !Number.isFinite(threshold) || threshold <= 0) throw new Error(`invalid threshold: ${threshold}`)
-  const dir = resolveDataDir(dataDir)
-  writeNotified(dir, kind, resetsAt, now)
+  const dir = resolveDataDir(dataDir, env)
+  const notice = settledNotice(dir, kind, resetsAt, normalizeNotify(notify))
+  writeNotified(dir, kind, resetsAt, now, notice)
   if (kind === 'seven_day') return { recorded: false, paused: false, reason: 'weekly' }
   const open = openRuns(mainRoot)
   if (!open.length) return { recorded: false, paused: false, reason: 'no-run' }
-  const notice = normalizeNotify(notify)
   const results = open.map((item) => recordCrossingForRun(item, { percentUsed, resetsAt, threshold, notice, now }))
   const runsList = results.map(summarizeCrossing)
   if (session) {
@@ -1819,14 +2007,21 @@ function recordCrossing(mainRoot, { kind, percentUsed, resetsAt, threshold, noti
   return { ...results[0], runs: runsList }
 }
 
-function brakeOff(mainRoot, { quote, session } = {}, { configDir, now = Date.now() } = {}) {
+function brakeOff(mainRoot, { quote, session } = {}, { configDir, now = Date.now(), env } = {}) {
   const sel = selectRun(mainRoot, { session })
   if (!sel.ok) return sel.code === 'no-run' ? { ok: false, reason: sel.message } : { ok: false, reason: sel.message, code: sel.code }
-  const verified = verifyQuote(session, quote, { configDir })
+  const verified = verifyQuote(session, quote, { configDir, env })
   if (!verified.ok) return { ok: false, reason: verified.reason }
   const { run, paths } = sel.item
   const record = { quote, session, time: verified.time, added: new Date(now).toISOString() }
   run.brakeOff = record
+  // The owner's words end an open wait too: what the run does from now on counts against its hours.
+  for (const pause of run.quotaPauses) {
+    if (pause && typeof pause === 'object' && pause.resumed === null) {
+      pause.resumed = record.added
+      pause.resumedBy = 'owner'
+    }
+  }
   writeJsonFile(paths.runFile, run)
   return { ok: true, brakeOff: record }
 }
@@ -1893,9 +2088,9 @@ function isValidAuthor(author) {
   return typeof author === 'string' && author.length > 0 && author.length <= 39 && AUTHOR_PATTERN.test(author)
 }
 
-function trustAuthor(dataDir, { author, quote, session, remove = false }, { configDir, now = Date.now() } = {}) {
+function trustAuthor(dataDir, { author, quote, session, remove = false }, { configDir, now = Date.now(), env } = {}) {
   if (!isValidAuthor(author)) return { ok: false, reason: `invalid author: ${author}` }
-  const verified = verifyQuote(session, quote, { configDir, allowNegation: remove })
+  const verified = verifyQuote(session, quote, { configDir, allowNegation: remove, env })
   if (!verified.ok) return { ok: false, reason: verified.reason }
 
   const targetDir = dataDir || runSharedDir()

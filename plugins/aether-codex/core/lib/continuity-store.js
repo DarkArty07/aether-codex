@@ -15,8 +15,8 @@ const MAX_MESSAGE = 2000
 const MAX_SUMMARY = 8000
 const NOTE_DAYS = 30
 const DAY_MS = 24 * 60 * 60 * 1000
-// The main branch is the first of these that exists: origin/HEAD, then main, then master (spec 030 R8).
-const MAIN_REFS = ['origin/HEAD', 'main', 'master']
+// Notice and prune share the locally recorded remote tip (spec 054 R7).
+const MAIN_REFS = ['origin/HEAD', 'origin/main', 'origin/master', 'main', 'master']
 
 // The first non-empty of LC_ALL, LC_MESSAGES and LANG starts with es: the notes shown to the owner are in Spanish.
 function isSpanish(env = process.env) {
@@ -265,5 +265,7 @@ module.exports = {
   updateNote,
   readNotes,
   readNotesMerged,
+  mainTip,
+  mainBranchNames,
   pruneNotes,
 }

@@ -316,6 +316,7 @@ module.exports = {
   OLD_MARK_MS,
   markSession,
   readMark,
+  activityOf,
   touchSession,
   repoSessions,
   oldStyleMarks,

@@ -10,6 +10,7 @@ const os = require('node:os')
 const path = require('node:path')
 const { spawnSync } = require('node:child_process')
 
+const { escapeRegExp } = require('./common.js')
 const { isGlob, matchesAny, normalizePattern } = require('./globs.js')
 
 // Each task needs an implementer and a supervisor at least (issue 80). Max agents counts every model
@@ -91,10 +92,6 @@ function testFilesOf(root) {
         return false
       }
     })
-}
-
-function escapeRegExp(text) {
-  return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 }
 
 // A test exercises a source when its file name is the source's base name, as lib/foo.js is tests/foo.test.js or

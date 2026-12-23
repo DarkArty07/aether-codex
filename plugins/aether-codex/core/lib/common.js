@@ -281,12 +281,17 @@ function removeWorktree(mainRoot, worktree) {
   git(['worktree', 'prune'], mainRoot, { allowFail: true })
 }
 
+function escapeRegExp(text) {
+  return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+}
+
 module.exports = {
   exists,
   isExecutableFile,
   isNumber,
   isObject,
   isText,
+  escapeRegExp,
   keepAttemptResults,
   killGroup,
   messageOf,

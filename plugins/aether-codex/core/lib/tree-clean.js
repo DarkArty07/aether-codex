@@ -348,7 +348,6 @@ module.exports = {
   STAMP_INTERVAL_MS,
   TMP_HOURS,
   WORK_DAYS,
-  isSafeToDelete,
   stampFile,
   stampDue,
   writeStamp,

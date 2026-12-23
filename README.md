@@ -1,10 +1,12 @@
 # Aether Codex
 
-**0.3.1 · Versión local para Linux y WSL2.** Ejecuta `aeth-codex` en un proyecto Git para abrir Codex con el Lead de Aether. Desde un hilo puedes preparar un diseño revisado, comprobar tareas y encargar una ejecución en ramas aisladas. El coordinador sigue trabajando en su propia terminal mientras el hilo está en reposo. Claude Code es opcional.
+**0.3.2 · Versión local para Linux y WSL2.** Ejecuta `aeth-codex` en un proyecto Git para abrir Codex con el Lead de Aether. Desde un hilo puedes preparar un diseño revisado, comprobar tareas y encargar una ejecución en ramas aisladas. El coordinador sigue trabajando en su propia terminal mientras el hilo está en reposo. Claude Code es opcional.
 
-El plugin incluye el código que utiliza de Aether 1.1.0. Se probó con Node 22.23.2, Git 2.53, Codex CLI 0.179.0, `flock` y Bubblewrap 0.11.1 con espacios de usuario y `--tmp-overlay`. No requiere paquetes npm ni repositorios hermanos para funcionar. Para usar modelos necesitas una sesión autenticada del CLI elegido.
+El plugin incluye el código que utiliza de Aether 1.1.3. Se probó con Node 22.23.2, Git 2.53, Codex CLI 0.179.0, `flock` y Bubblewrap 0.11.1 con espacios de usuario y `--tmp-overlay`. No requiere paquetes npm ni repositorios hermanos para funcionar. Para usar modelos necesitas una sesión autenticada del CLI elegido.
 
 El [informe de validación con modelos reales](docs/live-validations.md) documenta las pruebas de 0.1.0 y 0.1.1 con Claude Opus 5.6, GPT‑6.2 Sol y GPT‑6 Luna. El lanzador de 0.2.0 se comprobó en la terminal real de Codex con un servidor local simulado.
+
+Al reanudar un enjambre, las pruebas que fallan únicamente fuera del alcance se verifican una vez más. Si el fallo continúa, el Lead recibe la unidad para revisión sin gastar otro intento del modelo. Las ubicaciones TAP de `/work` se interpretan dentro de la copia aislada. Una lección conserva su identidad si cambia la línea o el orden del alcance.
 
 ## Instalación local
 
@@ -50,7 +52,7 @@ El [ejemplo](plugins/aether-codex/examples/tasks.md) tiene dos tareas independie
 
 En un hilo con el Lead activo puedes pedir «Recuerda que el almacén de este proyecto se llama Violeta» o «Guarda la lección de comprobar el lote antes de facturar, solo para src/inventory.js». Para una preferencia común a todos tus proyectos, indícalo explícitamente.
 
-La versión 0.3.1 incluye dos herramientas locales de escritura. Codex puede pedir confirmación. El recuerdo se añade al índice compartido de Aether y la lección queda en el registro del proyecto. El Lead solo confirma el guardado cuando la herramienta lo acredita. El [detalle de acceso, alcance y lectura](docs/usage.md#memoria-y-lecciones) explica los límites.
+La versión 0.3.2 incluye dos herramientas locales de escritura. Codex puede pedir confirmación. El recuerdo se añade al índice compartido de Aether y la lección queda en el registro del proyecto. El Lead solo confirma el guardado cuando la herramienta lo acredita. El [detalle de acceso, alcance y lectura](docs/usage.md#memoria-y-lecciones) explica los límites.
 
 ## Qué incluye
 
@@ -64,7 +66,7 @@ La versión 0.3.1 incluye dos herramientas locales de escritura. Codex puede ped
 ```bash
 npm run check
 npm run package
-bash scripts/smoke-install.sh dist/aether-codex-0.3.1.tar.gz
+bash scripts/smoke-install.sh dist/aether-codex-0.3.2.tar.gz
 ```
 
 `npm run check` valida el manifiesto y la procedencia del núcleo y ejecuta pruebas con roles simulados, Git y comandos locales reales. `npm run package` genera el archivo comprimido y su SHA-256 en `dist/`. La última prueba usa un perfil temporal aislado, el CLI de Codex real y un servidor de respuestas simulado en la interfaz local. Comprueba la instalación, la skill y los hooks. Ejecuta el plan de ejemplo con siete llamadas al CLI y verifica las tres integraciones. Abre `aeth-codex` en una pseudoterminal con `script` de util-linux y comprueba que el primer turno incluye la skill instalada. No se utiliza el perfil de trabajo ni se consulta un proveedor.

@@ -42,7 +42,8 @@ function validate() {
     assert.equal(handler.command,'node "$PLUGIN_ROOT/hooks/codex.js"')
     assert.ok(!handler.async)
   }
-  assert.equal(origin.ref,'14f2addff1bfc43160846379819fdb31bdec318b')
+  assert.equal(origin.ref,'caaa67e7dd39812d2bfce0d9ce8bce711951a89f')
+  assert.equal(origin.version,'1.1.3')
   const runtime = [
     'LICENSE','NOTICE','.codex-plugin/plugin.json','.mcp.json','examples/tasks.md','hooks/hooks.json','hooks/codex.js',
     'skills/aether/SKILL.md','skills/aether/agents/openai.yaml','bin/aether-codex','core/bin/aether-plan','core/origin.json',

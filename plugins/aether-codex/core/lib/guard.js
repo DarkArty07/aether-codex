@@ -619,7 +619,7 @@ function redactCommand(command, cls) {
 // These checks are a tripwire, not a shell interpreter. They cannot see names built at runtime,
 // relative names after cd, names assembled across commands, unlisted programs deleting directories,
 // whole-tree commands without operands, or functions and aliases retained by a shell.
-const READ_COMMANDS = new Set('echo printf cat more head tail grep egrep fgrep ls stat wc diff cmp jq test ['.split(' '))
+const READ_COMMANDS = new Set('echo printf cat more head tail cut grep egrep fgrep ls stat wc diff cmp jq test ['.split(' '))
 const WRITE_COMMANDS = new Set('rm rmdir unlink mv cp rsync install ln chmod chown chgrp truncate shred dd tar unzip patch'.split(' '))
 // The read-only extras of READ_COMMANDS, the git subcommands that only read, and the words of a node -e program that write.
 const READ_ONLY_EXTRA = new Set(['sort'])
@@ -773,7 +773,13 @@ function protectedMention(command, cwd = process.cwd(), agentType) {
 // segment is a read (lineOnlyReads is the test of the segments below). A redirection to a file other than
 // /dev/null or a descriptor is a write when the line names a protected path, so a copy of the registry stays refused.
 function lineOnlyReads(command) {
-  if (!lineShape(command).plain) return false
+  if (!lineShape(command).plain) {
+    // An inventory can contain several independent pipelines (#369). Check each physical line
+    // and the whole set below. A redirect on any line still counts against all protected paths.
+    const lines = command.split('\n').filter(line => line.trim())
+    if (lines.length < 2 || lines.some(line => !lineShape(line).plain || /[\\|]\s*$|^\s*\||<</.test(line))) return false
+    if (!commandSegments(command).every(segment => ['ls', 'cat', 'head', 'tail', 'cut', 'echo', 'grep', 'git'].includes(segment[0]))) return false
+  }
   const segments = commandSegments(command)
   if (segments.length === 0 || !segments.every(isReadSegment)) return false
   const copies = segments.some((segment) => redirectTargets(segment).some((target) => target !== '/dev/null'))
@@ -1173,9 +1179,16 @@ function segmentTargets(segment, writes, segments = [], redirects = redirectTarg
 // option writes (time -o FILE) is read there like a redirection.
 function isSkillInstallSegment(words, named, here, env, writes = false) {
   const home = (env && env.HOME) || os.homedir()
+  // A literal diary entry can describe a personal skill (#381). Accept only this complete,
+  // static fs call. Dynamic destinations, expressions, more statements and redirects stay checked.
+  if (words.length === 3 && words[0] === 'node' && words[1] === '-e' && literalDiaryEntry(words[2])) return false
   const naming = !writes && (isAutonomyCall(words, here) || isReadOnlySegment(named)) ? [...redirectTargets(words), ...wrapperWrites(words)] : writeTargets(words)
   if (naming.some((target) => isPersonalSkillPath(target, home))) return true
   return installClass(named.map(spelledWord).join(' '), { dataDir: getDataDir(env) }) === 'skill-install'
+}
+
+function literalDiaryEntry(program) {
+  return /^\s*require\(\s*(['"])(?:node:)?fs\1\s*\)\.(?:appendFileSync|writeFileSync)\(\s*(['"])(?:\.\/)?\.aether\/autonomy\/auto-[\w-]+\/(?:diary|brief)\.md\2\s*,\s*(?:'(?:[^'\\]|\\.)*'|"(?:[^"\\]|\\.)*")\s*\)\s*;?\s*$/.test(program)
 }
 
 // Tidy deletions (spec 030 R38). aether:tidy orders these removals and renames: the old CLI's leftovers directly

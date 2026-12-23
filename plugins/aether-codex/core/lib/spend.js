@@ -589,21 +589,49 @@ function spendLine(report, { run: isRun = false } = {}) {
   return parts.join(' ')
 }
 
+// Whether a prune moved requests of session `id` that reach into the window into its summary, or left a summary that
+// cannot be read: a summary keeps no per-request times, so those dollars cannot be placed in the window.
+function archivedPast(dirs, id, from) {
+  return dirs.some((dir) => {
+    const found = readSummary(dir, id)
+    if (!found.exists) return false
+    if (!found.readable) return true
+    const through = found.summary.through.usage
+    return through !== null && through >= from
+  })
+}
+
 // The Lead's measured list-price spend of session `id` between `from` and `to` (ms, both included): the requests the
 // meter kept with no agent, read from the install whose usage holds the session. A request inside one of the `covered`
-// windows ([start, end] pairs) is left out, since a figure that holds it already counts it. A request whose time is not
-// recorded is left out; a request a prune has archived is summarized, not listed, and is not in this figure (R32).
-function leadSpendIn(dataDir, id, { from, to, covered = [], prices = loadPrices() } = {}) {
-  if (!isSessionId(id)) return 0
-  const home = run.installDirs(dataDir).find((dir) => fs.existsSync(usageDir(dir, id)))
-  if (home === undefined) return 0
+// windows ([start, end] pairs) is left out, since a figure that holds it already counts it (R32). `complete` is false
+// when the figure can be short: a part or a summary that cannot be read, a request with no price or no recorded time,
+// or requests of the window that a prune archived. Missing usage cannot establish a measured zero.
+function leadSpendReading(dataDir, id, { from, to, covered = [], prices = loadPrices() } = {}) {
+  if (!isSessionId(id)) return { usd: 0, complete: false }
+  const dirs = run.installDirs(dataDir)
+  let complete = !archivedPast(dirs, id, from)
+  const home = dirs.find((dir) => fs.existsSync(usageDir(dir, id)))
+  if (home === undefined) return { usd: 0, complete: false }
+  const read = readUsageEvents(home, id, { prices })
+  if (!read.exists || !read.complete || read.vanished) complete = false
   let usd = 0
-  for (const event of readUsageEvents(home, id, { prices }).events) {
-    if (!event.lead || event.usd === null || !isTime(event.time) || event.time < from || event.time > to) continue
+  for (const event of read.events) {
+    if (!event.lead) continue
+    if (!isTime(event.time)) {
+      complete = false
+      continue
+    }
+    if (event.time < from || event.time > to) continue
     if (covered.some(([start, end]) => event.time >= start && event.time <= end)) continue
-    usd += event.usd
+    if (event.usd === null) complete = false
+    else usd += event.usd
   }
-  return usd
+  return { usd, complete }
+}
+
+// The dollars of leadSpendReading alone.
+function leadSpendIn(dataDir, id, options) {
+  return leadSpendReading(dataDir, id, options).usd
 }
 
 module.exports = {
@@ -620,6 +648,7 @@ module.exports = {
   mergeTallies,
   readUsageEvents,
   leadSpendIn,
+  leadSpendReading,
   readLaneEvents,
   readOutcomeEvents,
   readSummary,

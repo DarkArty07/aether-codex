@@ -399,7 +399,7 @@ function ladderOf(results) {
 // without a fix clears it, so a unit fixed on launch 1 and blocked without a fix on launch 2 has no entry.
 // A fixed unit the swarm merged counts as merged (and integrated); its entry also names the widened files.
 // The final review lists the dispositions of the findings of every review that ran, once there are any (R23).
-function qualityOf(results, adopted = {}, fates = []) {
+function qualityOf(results, adopted = {}, fates = [], alreadyMerged = []) {
   if (results.length === 0) {
     const unknown = ['launches', 'units', 'merged', 'adopted', 'integrated', 'adoptedUnits', 'blocked', 'questions', 'skipped', 'notRun', 'escalated', 'climbed', 'attempts', 'agents', 'findings', 'finalReview']
     return Object.fromEntries(unknown.map((key) => [key, null]))
@@ -407,6 +407,7 @@ function qualityOf(results, adopted = {}, fates = []) {
   const units = new Map()
   const fixedUnits = new Map()
   const reviewFindings = []
+  let minorsOmitted = 0
   let agents = null
   let review = null
   const doneReviews = []
@@ -435,9 +436,17 @@ function qualityOf(results, adopted = {}, fates = []) {
     if (result.agents) agents = (agents || 0) + (result.agents.total || 0)
     if (result.finalReview) {
       review = result.finalReview
+      if (Number.isSafeInteger(review.minorsOmitted) && review.minorsOmitted > 0) minorsOmitted += review.minorsOmitted
       if (result.finalReview.status === 'done') doneReviews.push(result.finalReview)
       reviewFindings.push(...(result.finalReview.findings || []))
     }
+  }
+  // The compiler verified these units in the integration history. A review-only launch
+  // may be the first saved result after an interruption. Preserve earlier attempts.
+  for (const id of Array.isArray(alreadyMerged) ? alreadyMerged : []) {
+    if (!/^task-\d+$/.test(id) || Object.hasOwn(adopted, id)) continue
+    const before = units.get(id)
+    units.set(id, { attempts: 0, findings: [], ...before, status: 'merged', question: null })
   }
   const adoptedUnits = []
   for (const [id, record] of Object.entries(adopted || {})) {
@@ -472,6 +481,7 @@ function qualityOf(results, adopted = {}, fates = []) {
           verdict: review.verdict || null,
           findings: countFindings(reviewFindings),
           reviews: doneReviews.length,
+          ...(minorsOmitted ? { minorsOmitted } : {}),
           ...(review.status === 'deferred' ? { reason: review.reason || null } : {}),
           ...(dispositions.length > 0 ? { dispositions } : {}),
         }
@@ -815,11 +825,17 @@ function report(cwd, runId, { session = null, tests = true, dataDir = run.dataDi
   const end = saved ? fs.statSync(resultFile).mtimeMs : now
   const sessions = readUsage(dataDir, { since: start })
   let usage = null
+  let inferred = false
   if (session) {
     usage = sessions.get(session) || null
     if (!usage) throw new Error(`usage session ${session} not found in ${path.join(dataDir, 'usage')}`)
   } else {
-    usage = runSession(sessions, launchingSessionOf(dir), start, end)
+    const launching = launchingSessionOf(dir)
+    usage = runSession(sessions, launching, start, end)
+    if (usage && launching && usage.session !== launching) {
+      inferred = true
+      notes.push('The launching session has no usage in this window. Usage was inferred from concurrent activity and may belong to another run. Check --session before using this cost.')
+    }
   }
   if (!usage) notes.push('no usage recorded during the run: was the session started with claude --agent aether:lead?')
   const inRun = usage ? usage.entries.filter((entry) => within(entry, start, end)) : []
@@ -850,7 +866,7 @@ function report(cwd, runId, { session = null, tests = true, dataDir = run.dataDi
   }
   if (timings) notes.push(`not a model: ${timingWallMs(mainRoot, dir, runId, now)}ms of ${speed.run.ms}ms`)
   const adopted = readIfThere(path.join(dir, 'adopted.json')) || {}
-  const quality = { ...qualityOf(results, adopted, readFates(dir)), tests: tests ? runTests(graph, dir) : null }
+  const quality = { ...qualityOf(results, adopted, readFates(dir), graph.alreadyMerged), tests: tests ? runTests(graph, dir) : null }
   quality.ladder = ladderOf(results)
   for (const unit of quality.adoptedUnits || []) {
     notes.push(`${unit.id} was integrated by hand at ${String(unit.commit).slice(0, 10)}: ${unit.reason}`)
@@ -876,6 +892,7 @@ function report(cwd, runId, { session = null, tests = true, dataDir = run.dataDi
     plan: graph.plan,
     usage: {
       session: usage ? usage.session : null,
+      ...(inferred ? { inferred: true } : {}),
       claudeCode: usage ? usage.claudeCode : null,
       runRequests: inRun.length,
       sessionRequests: usage ? usage.entries.length : 0,
@@ -1068,38 +1085,10 @@ function finalize(cwd, runId, options = {}) {
   return { record, cleanup: sweepRun(cwd, runId, { finish: true }) }
 }
 
-const cleanLinePart = (text) => String(text ?? '').replace(/[\r\n]+/g, ' ').trim()
-
-// The command that removes an installed skill from the project and its link (spec 060 R10, finding 15): the same text
-// as the uninstall command of skill-auto.js, built from the name so that a run recorded with the short form still reads right.
-
-function formatInstalledItem(item, project) {
-  const name = cleanLinePart(typeof item === 'string' ? item : item && item.name)
-  if (!name) return null
-  return `${name} (${project}: ${require('./skill-auto.js').uninstallCommand(name)})`
-}
-
-function formatRejectedItem(item) {
-  const name = cleanLinePart(typeof item === 'string' ? item : item && item.name)
-  if (!name) return null
-  const reasons = item && typeof item === 'object' && Array.isArray(item.reasons)
-    ? item.reasons.map(cleanLinePart).filter(Boolean)
-    : (item && typeof item === 'object' && item.reason ? [cleanLinePart(item.reason)].filter(Boolean) : [])
-  return reasons.length > 0 ? `${name} (${reasons.join(', ')})` : name
-}
-
-function formatErrorItem(item) {
-  if (typeof item === 'string') return cleanLinePart(item) || null
-  if (!item || typeof item !== 'object') return null
-  const detail = cleanLinePart(item.message || item.error || item.reason || '')
-  const topic = cleanLinePart(item.topic || '')
-  if (topic && detail) return `${topic}: ${detail}`
-  return detail || topic || null
-}
-
-// Formats auto-skill search runs in one line for the closing brief (spec 060 R10). Only the runs of `repo` (by default
-// the main checkout of `cwd`, the root the runs are recorded under) and, when `session` is given, of that session: a run
-// with no session is left out then. Returns '' when there is no activity.
+// The background skill searches in one line for the closing brief (spec 060 R10), said by the formatter of the session start
+// and never cut (issue 374, finding 18). Only the runs of `repo` (by default the main checkout of `cwd`, the root the runs
+// are recorded under) and, when `session` is given, of that session: a run with no session is left out then. Returns ''
+// when there is no activity.
 function skillsLine({ dataDir, repo = null, session = null, cwd = null } = {}) {
   let scope = repo
   if (!scope && cwd) {
@@ -1109,55 +1098,8 @@ function skillsLine({ dataDir, repo = null, session = null, cwd = null } = {}) {
       scope = path.resolve(cwd)
     }
   }
-  const entries = readAutoRuns(dataDir, { repo: scope }).filter((entry) => !session || entry.session === session)
-  if (entries.length === 0) return ''
-  // Each run of a session repeats what a retry repeats, so each skill, rejection and failure is listed once (finding 10).
-  // Installed is keyed by its text (name and project, the uninstall command follows the name); rejected by name; failures by
-  // text, kept in the order of their latest occurrence, so the last one is the most recent.
-  const installed = new Map()
-  const rejected = new Map()
-  const failures = []
-  // The drain's messages are pending, not failures (seventh review, finding 9): they are listed under their own label.
-  const pending = []
-  for (const entry of entries) {
-    const runProject = entry.project || (entry.repo ? path.basename(entry.repo) : '') || 'proyecto'
-    for (const item of Array.isArray(entry.installed) ? entry.installed : []) {
-      const project = cleanLinePart((item && typeof item === 'object' && item.project) || runProject)
-      const text = formatInstalledItem(item, project)
-      if (text && !installed.has(text)) installed.set(text, text)
-    }
-    for (const item of Array.isArray(entry.rejected) ? entry.rejected : []) {
-      const text = formatRejectedItem(item)
-      const name = cleanLinePart(typeof item === 'string' ? item : item && item.name)
-      if (text && !rejected.has(name)) rejected.set(name, text)
-    }
-    for (const item of Array.isArray(entry.errors) ? entry.errors : []) {
-      const text = formatErrorItem(item)
-      if (!text) continue
-      const at = failures.indexOf(text)
-      if (at >= 0) failures.splice(at, 1)
-      failures.push(text)
-    }
-    for (const item of Array.isArray(entry.drainErrors) ? entry.drainErrors : []) {
-      const text = formatErrorItem(item)
-      if (!text) continue
-      const at = pending.indexOf(text)
-      if (at >= 0) pending.splice(at, 1)
-      pending.push(text)
-    }
-  }
-  const parts = []
-  if (installed.size > 0) parts.push(`Instaladas: ${[...installed.values()].join(', ')}`)
-  if (rejected.size > 0) parts.push(`Rechazadas: ${[...rejected.values()].join(', ')}`)
-  if (failures.length > 0) {
-    const more = failures.length > 1 ? ` (+${failures.length - 1} more)` : ''
-    parts.push(`Fallos: ${failures[failures.length - 1]}${more}`)
-  }
-  if (pending.length > 0) {
-    const more = pending.length > 1 ? ` (+${pending.length - 1} more)` : ''
-    parts.push(`Pendientes: ${pending[pending.length - 1]}${more}`)
-  }
-  return parts.join(' | ')
+  const runs = readAutoRuns(dataDir, { repo: scope }).filter((entry) => !session || entry.session === session)
+  return require('./skill-auto.js').autoRunsLine(runs)
 }
 
 // skillsReport (aether-report --skills) reads only the already-resolved data directory's skills/*.jsonl (R17, A8).

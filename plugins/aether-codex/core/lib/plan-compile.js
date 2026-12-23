@@ -556,7 +556,11 @@ function compile(planArg, rest, { cwd = process.cwd(), stdout = process.stdout, 
       : runValue !== null && (priorGraph || previous)
         ? inheritedSelection
         : null
+  // Keep the original session for attribution. A resumed Lead can also see this run.
+  const sessions = [...new Set([previous?.session, ...(Array.isArray(previous?.sessions) ? previous.sessions : []),
+    env.CLAUDE_CODE_SESSION_ID].filter(id => typeof id === 'string' && id))]
   run.writeJson(statePath, {
+    ...(sessions.length > 1 ? { sessions } : {}),
     runId,
     status: 'compiled',
     plan: planPath,

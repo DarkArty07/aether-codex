@@ -7,7 +7,7 @@ const path = require('node:path')
 const { createHash } = require('node:crypto')
 const root = path.resolve(__dirname, '..', 'plugins', 'aether-codex')
 const source = path.resolve(process.argv[2] || path.join(__dirname, '..', '..', 'aether-plugin'))
-const ref = '14f2addff1bfc43160846379819fdb31bdec318b'
+const ref = 'caaa67e7dd39812d2bfce0d9ce8bce711951a89f'
 const git = (...args) => execFileSync('git', ['-C', source, ...args], { encoding: 'utf8' })
 const imported = {}
 const adapted = {}
@@ -22,6 +22,13 @@ function copy(name) {
     const call = "spawnSync('sh', ['-c', command], options)"
     if (!data.includes(call)) throw new Error('Revisa el adaptador de pruebas del núcleo')
     shipped = data.replace(call, "require('../../lib/sandbox.js').runTest(command, options)")
+  }
+  if (name === 'lib/wt-gate.js') {
+    // Bubblewrap monta el árbol en /work. Traduce solo las ubicaciones TAP.
+    const anchor = '  const resolved = path.resolve(wt, loc)'
+    if (data.split(anchor).length !== 2) throw new Error('Revisa las rutas TAP del núcleo')
+    shipped = data.replace(anchor,
+      "  const resolved = path.resolve(wt, loc.startsWith('/work/') ? './' + loc.slice(6) : loc)")
   }
   if (name === 'lib/git.js') {
     // El sandbox de Codex puede devolver EPERM al cerrar un stdin de Node que Git no usa.
@@ -39,4 +46,4 @@ function copy(name) {
 for (const name of ['LICENSE', 'NOTICE', 'bin/aether-exam', 'bin/aether-memory', 'bin/aether-lessons']) copy(name)
 for (const lib of ['exam','memory','lessons','plan-compile','guard','ladder','lane-schemas','wt-gate','worktrees','continuity-store','skill-review','plan-number','plan-requirements']) copy('lib/' + lib + '.js')
 for (const file of git('ls-tree','-r','--name-only',ref + ':plugins/aether/config').trim().split('\n')) copy('config/' + file)
-fs.writeFileSync(path.join(root,'core','origin.json'), JSON.stringify({repository:'DarkArty07/aether-plugin',version:'1.1.0',ref,files:imported,adapted},null,2)+'\n')
+fs.writeFileSync(path.join(root,'core','origin.json'), JSON.stringify({repository:'DarkArty07/aether-plugin',version:'1.1.3',ref,files:imported,adapted},null,2)+'\n')

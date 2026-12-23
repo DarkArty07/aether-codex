@@ -1,6 +1,6 @@
 {
   "name": "aether-codex",
-  "version": "0.3.1",
+  "version": "0.3.2",
   "description": "Lead de Aether en Codex CLI con diseño revisado, ejecución aislada por tareas y recuperación local.",
   "author": { "name": "DarkArty07" },
   "license": "MIT",
