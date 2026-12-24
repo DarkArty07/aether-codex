@@ -5,6 +5,7 @@ const path = require('node:path')
 const host = require('../lib/project')
 const { decide, irreversibleClasses } = require('../core/lib/guard')
 const { protectedName } = require('../lib/edits')
+const { privateTarget } = require('../lib/private-paths')
 const deny = permissionDecisionReason => ({ hookSpecificOutput:{
   hookEventName:'PreToolUse',permissionDecision:'deny',permissionDecisionReason
 } })
@@ -36,7 +37,10 @@ function check(repo,cwd,tool,input) {
     const forbidden = irreversibleClasses(command,cwd)
     if (forbidden.length) return 'El dueño debe ejecutar esta operación protegida (' + forbidden.join(', ') + ')'
     if (/\baether-codex(?:["']|\s)*\s+(?:execute|resume|cleanup)\b/.test(command)) return 'La ejecución requiere la terminal del dueño'
-    if (/(^|[\s/'"])(?:\.aether(?:[-/]|$)|\.codex\/(?:config\.toml|auth\.json|hooks)|\.git\/|\.claude\/|\.ssh\/|\.env(?:\.|\b))/.test(command)) return 'El estado privado se consulta con el CLI de Aether'
+    const target = privateTarget(command)
+    if (target?.startsWith('.aether')) return 'Usa node "$AETHER" context para la continuidad o node "$AETHER" status para las ejecuciones'
+    if (target === '.git/') return 'Usa los comandos de Git para consultar el historial y el estado del repositorio'
+    if (target) return 'Aether bloqueó el acceso directo a un archivo privado de configuración o credenciales'
     if (/\b(?:codex\s+(?:exec|queue)|claude\s+[^|;&]*-p\b|aether-autonomy|aether-plan\s+compile)\b/.test(command)) return 'Prepara el trabajo con Aether y solicita la autorización del dueño'
   } else if (/^mcp__/i.test(tool)) {
     if (!/__(get|read|search|list|find|view|describe|fetch)(?:_|$)/i.test(tool)) return 'La herramienta MCP requiere revisión del dueño'

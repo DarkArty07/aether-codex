@@ -49,7 +49,7 @@ function validate() {
     'skills/aether/SKILL.md','skills/aether/agents/openai.yaml','bin/aether-codex','core/bin/aether-plan','core/origin.json',
     ...Object.keys(origin.files).map(f=>'core/'+f),
     ...['writer-spec','writer-plan','judge','examiner'].map(n=>'prompts/design/'+n+'.md'),
-    ...['cleanup','coordinator','design','edits','executors','knowledge','knowledge-server','notify','project','requests','sandbox','swarm'].map(n=>'lib/'+n+'.js')
+    ...['cleanup','coordinator','design','edits','executors','knowledge','knowledge-server','notify','private-paths','project','requests','sandbox','swarm'].map(n=>'lib/'+n+'.js')
   ]
   const files = [...deliver,...runtime.map(n=>plugin+'/'+n)].sort()
   const core = plugin+'/core/'

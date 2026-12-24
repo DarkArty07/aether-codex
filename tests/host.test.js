@@ -47,6 +47,46 @@ test('el hook comprueba todos los archivos y ambos lados de los traslados, shell
   assert.equal(apply('mcp__github__create_pull_request',{}).hookSpecificOutput.permissionDecision,'deny')
   assert.deepEqual(apply('mcp__github__list_repositories',{}),{})
 })
+
+test('PreToolUse distingue exclusiones y texto de búsqueda de los archivos que se abren', t => {
+  const {repo,cwd} = setup(t)
+  activate(repo,session,true)
+  const runHook = cmd => hook({cwd,session_id:session,hook_event_name:'PreToolUse',tool_name:'exec_command',tool_input:{cmd}})
+  for (const cmd of [
+    "git status --short\nrg --files --hidden -g '!**/.git/**' -g '!**/.aether/**' | head",
+    "rg --hidden --glob='!**/.env*' --iglob '!**/.claude/**' key src",
+    "rg -n -F '.env' docs 2>/dev/null",
+    "rg --files -uu --glob-not '**/.git/**' | sort",
+    "env LC_ALL=C rg -m 3 -t js --color=never '.aether/' src",
+    "rg -g '!**/.ssh/**' -e '.codex/config.toml' -e '.env.local' docs",
+    "grep -R --exclude='.env' --exclude-dir .git -F hello src",
+    "git ls-files | grep -vF '.aether/'",
+    "git grep -n -F '.git/HEAD' -- docs",
+    "git diff -- . ':!**/.env' ':(exclude,glob)**/.aether/**'",
+    "find . -not -path './.git/*' ! -path './.aether/*' -print",
+    "find . -path './.git/*' -prune -o -type f -print",
+  ]) assert.deepEqual(runHook(cmd),{},cmd)
+})
+
+test('un patrón permitido no autoriza archivos, redirecciones ni otro comando', t => {
+  const {repo,cwd} = setup(t)
+  activate(repo,session,true)
+  const runHook = command => hook({cwd,session_id:session,hook_event_name:'PreToolUse',tool_name:'Bash',tool_input:{command}})
+  for (const command of [
+    "rg --files .git/config", "rg token .env", "rg -e token -- .env.local", "rg -f .env", "rg --glob '**/.env' key",
+    "grep -F '.env' .env", "grep --exclude-from=.env key", "grep -e key .ssh/config", "grep -f'.env' docs",
+    "rg .env -e key", "rg .env --files", "rg --files -- .env", "rg -g '!**/.git/**' --files .env",
+    "rg '>literal' .env", "rg .env* docs", "rg -e .env* docs",
+    "git grep key -- .env", "git diff -- . ':!**/.env' .env.local",
+    "find .aether/runs -type f", "find . -path './.git/*' -exec cat {} +",
+    "rg --files -g '!**/.git/**' && cat .aether/runs/state", "rg '.env' src | cat .codex/auth.json",
+    "rg '.env' src\ncat .claude/settings.json", "rg -e '.env' >.env", "grep -F key < .env", "rg < .env",
+    "rg -e \"$(cat .env)\" docs", "sh -c 'cat .git/HEAD'", "python3 -c 'print(open(\".env\").read())'",
+    "python3 - <<'PY'\nprint(open('.env').read())\nPY",
+    "cat --exclude .env", "rg -F '.env' docs && git push",
+  ]) assert.equal(runHook(command).hookSpecificOutput?.permissionDecision,'deny',command)
+})
+
 test('el consentimiento no se hereda por mensaje, hilo automático, variable de entorno o tubería',async t=>{
   const {repo,start,cwd} = setup(t,{count:1})
   const {id} = start()

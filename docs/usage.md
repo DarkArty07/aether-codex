@@ -30,6 +30,8 @@ El CLI devuelve JSON, salvo la ayuda y la confirmación interactiva. `doctor` co
 
 El sandbox de un hilo puede impedir crear otro entorno aislado. Si aparece `isolated: null`, las herramientas están disponibles y la comprobación de Bubblewrap queda pendiente. Ejecuta `doctor` desde la terminal donde vas a autorizar el trabajo y busca `isolated: true`.
 
+Con el Lead activo, el hook permite buscar menciones de rutas privadas en el código y excluirlas de un listado. Por ejemplo, `rg -F '.env' docs` busca texto y `rg --files --hidden -g '!**/.git/**'` excluye los archivos internos de Git. Si otro comando de la misma llamada abre directamente un archivo protegido, el hook cancela la llamada completa. Consulta la actividad reciente con `node "$AETHER" context` y las ejecuciones con `node "$AETHER" status`.
+
 ### Diseñar a partir de una intención
 
 Conserva las palabras del dueño en un archivo del proyecto como `specs/001-saludo/intent.md`. Puede ser un borrador sin commit. El resto del contexto para diseñar parte del último commit.
